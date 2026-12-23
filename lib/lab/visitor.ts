@@ -1,0 +1,187 @@
+import { MathUtils, type PerspectiveCamera } from "three"
+import cameraConfig from "@/config/camera.json"
+import layout from "@/config/layout.json"
+import type { Collider } from "./collider"
+
+const { pitchDeg, walkSpeed, bob, breathing } = cameraConfig
+const RUN = 1.7
+const MAX_PITCH = MathUtils.degToRad(85)
+const MOUSE = 0.0022 // radians per pixel while the pointer is locked
+const MAX_JUMP = 150 // some browsers report one huge mouse move after locking
+const AXES: Record<string, [right: number, forward: number]> = {
+  KeyW: [0, 1],
+  KeyS: [0, -1],
+  KeyA: [-1, 0],
+  KeyD: [1, 0],
+  ArrowUp: [0, 1],
+  ArrowDown: [0, -1],
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0]
+}
+
+/** Where the visitor stands and looks. Walks with the keyboard; at rest, breathes: a tiny move forward and up, and back.
+ *  Reads cameraConfig every frame, so the debug panel can change it live. */
+export function createVisitor(
+  camera: PerspectiveCamera,
+  canvas: HTMLCanvasElement,
+  collider: Collider
+) {
+  const still = matchMedia("(prefers-reduced-motion: reduce)")
+  const listeners = new AbortController()
+  const { signal } = listeners
+  const at = { x: layout.spawn.x, z: layout.spawn.z }
+  const velocity = { x: 0, z: 0 }
+  const held = new Set<string>()
+  let yaw = MathUtils.degToRad(layout.spawn.yawDeg)
+  let pitch = MathUtils.degToRad(pitchDeg)
+  let calm = 1 // 1 at rest, 0 while walking
+  let steps = 0 // steps walked so far; each whole number is a footfall
+  let bobbing = 0 // 0 at rest, 1 at walking speed
+  let dragged = 0
+
+  const look = (dx: number, dy: number) => {
+    yaw = (yaw + dx) % (Math.PI * 2)
+    pitch = MathUtils.clamp(pitch + dy, -MAX_PITCH, MAX_PITCH)
+  }
+  const enter = () => {
+    // rejected when asked again right after Esc; the next click works
+    void Promise.resolve(canvas.requestPointerLock()).catch(() => {})
+  }
+  const locked = () => document.pointerLockElement === canvas
+
+  canvas.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (!e.isPrimary || locked()) return
+      dragged = 0
+      canvas.setPointerCapture(e.pointerId)
+    },
+    { signal }
+  )
+  canvas.addEventListener(
+    "pointermove",
+    (e) => {
+      if (locked()) {
+        const [dx, dy] = [e.movementX, e.movementY].map((v) =>
+          MathUtils.clamp(v, -MAX_JUMP, MAX_JUMP)
+        )
+        look(-dx * MOUSE, -dy * MOUSE)
+      } else if (canvas.hasPointerCapture(e.pointerId)) {
+        // dragging pulls the picture along with the pointer
+        const perPixel = MathUtils.degToRad(camera.fov) / canvas.clientHeight
+        dragged += Math.abs(e.movementX) + Math.abs(e.movementY)
+        look(e.movementX * perPixel, e.movementY * perPixel)
+      }
+    },
+    { signal }
+  )
+  canvas.addEventListener(
+    "click",
+    (e) => {
+      if (
+        e instanceof PointerEvent &&
+        e.pointerType === "mouse" &&
+        dragged < 6 &&
+        !locked()
+      )
+        enter()
+    },
+    { signal }
+  )
+
+  addEventListener(
+    "keydown",
+    (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return
+      if (e.code in AXES) e.preventDefault()
+      held.add(e.code)
+    },
+    { signal }
+  )
+  addEventListener(
+    "keyup",
+    (e) => {
+      held.delete(e.code)
+      if (e.key === "Meta") held.clear() // macOS swallows the keyup of keys released during a shortcut
+    },
+    { signal }
+  )
+  addEventListener("blur", () => held.clear(), { signal })
+
+  camera.rotation.order = "YXZ"
+  return {
+    enter,
+    at,
+    get headingDeg() {
+      return Math.round(
+        MathUtils.euclideanModulo(-MathUtils.radToDeg(yaw), 360)
+      )
+    },
+    update(seconds: number, delta: number) {
+      const dt = Math.min(delta, 0.1)
+      let right = 0
+      let forward = 0
+      for (const code of held) {
+        right += AXES[code]?.[0] ?? 0
+        forward += AXES[code]?.[1] ?? 0
+      }
+      const length = Math.hypot(right, forward) || 1
+      const speed =
+        walkSpeed * (held.has("ShiftLeft") || held.has("ShiftRight") ? RUN : 1)
+      const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)]
+      const ease = 1 - Math.exp(-dt * 10)
+      velocity.x +=
+        (((right * cos - forward * sin) / length) * speed - velocity.x) * ease
+      velocity.z +=
+        (((-right * sin - forward * cos) / length) * speed - velocity.z) * ease
+      const moving = Math.hypot(velocity.x, velocity.z) > 0.02
+      const { x, z } = at
+      if (moving) collider.move(at, velocity.x * dt, velocity.z * dt)
+
+      // driven by the ground actually covered, so walking into a wall does not bob; faster means longer steps too
+      const pace = dt > 0 ? Math.hypot(at.x - x, at.z - z) / dt / walkSpeed : 0
+      steps +=
+        (pace * walkSpeed * dt) /
+        (bob.stepLength * Math.sqrt(Math.max(1, pace)))
+      bobbing +=
+        ((still.matches ? 0 : Math.min(pace, 1.25)) - bobbing) *
+        (1 - Math.exp(-dt * 8))
+      // as in Minecraft: the head swings to one side per step and bounces off every footfall
+      const swing = Math.sin(steps * Math.PI) * bobbing
+      const bounce = Math.abs(swing)
+      const sway = swing * bob.sway
+
+      calm +=
+        ((moving ? 0 : 1) - calm) * (1 - Math.exp(-dt * (moving ? 6 : 1.5)))
+      const breath = still.matches
+        ? 0
+        : (calm *
+            (1 - Math.cos((seconds / breathing.periodSeconds) * Math.PI * 2))) /
+          2
+      camera.rotation.set(
+        pitch - MathUtils.degToRad(bounce * bob.nodDeg),
+        yaw,
+        -MathUtils.degToRad(swing * bob.rollDeg)
+      )
+      camera.position.set(
+        at.x - sin * breath * breathing.forward + cos * sway,
+        cameraConfig.eyeHeight + breath * breathing.rise + bounce * bob.rise,
+        at.z - cos * breath * breathing.forward - sin * sway
+      )
+    },
+    dispose() {
+      listeners.abort()
+      if (locked()) document.exitPointerLock()
+    }
+  }
+}
+
+function isTyping(target: EventTarget | null) {
+  if (target instanceof HTMLInputElement)
+    return (
+      !target.readOnly && !["checkbox", "range", "button"].includes(target.type)
+    )
+  return (
+    target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement
+  )
+}

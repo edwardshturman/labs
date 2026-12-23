@@ -1,0 +1,129 @@
+import {
+  MathUtils,
+  Mesh,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+  type MeshStandardMaterial,
+  type Object3D
+} from "three"
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js"
+import cameraConfig from "@/config/camera.json"
+import layout from "@/config/layout.json"
+
+// The hallway is a ragged backdrop: fade it to black behind the door, which the ASCII pass draws as blank cells.
+// How far you can see into it depends on how close you are to the door.
+const door = layout.barriers
+  .map(({ a, b }) => ({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }))
+  .reduce((back, barrier) => (barrier.z > back.z ? barrier : back))
+const FADE_START = 0.1 // metres behind the door
+const fadeEnd = { value: door.z + cameraConfig.hallway.farReach }
+
+function fadePastDoor<T extends MeshBasicMaterial | MeshLambertMaterial>(
+  material: T
+): T {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uFadeEnd = fadeEnd
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying float vLabZ;")
+      .replace(
+        "#include <project_vertex>",
+        "#include <project_vertex>\nvLabZ = (modelMatrix * vec4(transformed, 1.0)).z;"
+      )
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nvarying float vLabZ;\nuniform float uFadeEnd;"
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `#include <opaque_fragment>\ngl_FragColor.rgb *= 1.0 - smoothstep(${(door.z + FADE_START).toFixed(3)}, uFadeEnd, vLabZ);`
+      )
+  }
+  return material
+}
+
+/** Interactive objects are on this layer as well as the default one, ready for the mask pass. */
+export const INTERACTIVE_LAYER = 1
+
+export interface Lab {
+  root: Object3D
+  interactiveObjects: Map<string, Object3D>
+  setUnlit(unlit: boolean): void
+  /** Call every frame with where the visitor stands. */
+  fadeHallway(from: { x: number; z: number }): void
+  dispose(): void
+}
+
+export async function loadLab(
+  url: string,
+  onProgress: (fraction: number) => void
+): Promise<Lab> {
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+  const { scene: root } = await loader.loadAsync(url, (e) => {
+    if (e.lengthComputable) onProgress(e.loaded / e.total)
+  })
+
+  const interactiveObjects = new Map<string, Object3D>()
+  const surfaces: {
+    mesh: Mesh
+    unlit: MeshBasicMaterial
+    lit: MeshLambertMaterial | null
+  }[] = []
+  root.traverse((node) => {
+    if (node.userData.interactive) {
+      interactiveObjects.set(node.userData.objectId, node)
+      node.traverse((child) => child.layers.enable(INTERACTIVE_LAYER))
+    }
+    if (node instanceof Mesh) {
+      // the scan has the room's own lighting baked into its texture
+      const source = node.material as MeshStandardMaterial
+      // (modeled objects carry theirs as vertex colors)
+      const { map, color, side, vertexColors } = source
+      const unlit = fadePastDoor(
+        new MeshBasicMaterial({ map, color, side, vertexColors })
+      )
+      node.material = unlit
+      surfaces.push({ mesh: node, unlit, lit: null })
+      source.dispose()
+    }
+  })
+
+  return {
+    root,
+    interactiveObjects,
+    setUnlit(unlit) {
+      for (const s of surfaces) {
+        if (!unlit && !s.lit) {
+          if (!s.mesh.geometry.attributes.normal)
+            s.mesh.geometry.computeVertexNormals()
+          const { map, color, side, vertexColors } = s.unlit
+          s.lit = fadePastDoor(
+            new MeshLambertMaterial({ map, color, side, vertexColors })
+          )
+        }
+        s.mesh.material = unlit ? s.unlit : s.lit!
+      }
+    },
+    fadeHallway({ x, z }) {
+      const { nearDistance, farDistance, nearReach, farReach } =
+        cameraConfig.hallway
+      const away = MathUtils.smoothstep(
+        Math.hypot(x - door.x, z - door.z),
+        nearDistance,
+        farDistance
+      )
+      fadeEnd.value =
+        door.z +
+        Math.max(FADE_START + 0.01, MathUtils.lerp(nearReach, farReach, away))
+    },
+    dispose() {
+      for (const s of surfaces) {
+        s.mesh.geometry.dispose()
+        s.unlit.map?.dispose()
+        s.unlit.dispose()
+        s.lit?.dispose()
+      }
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "ramp": " .,:;+xX#%@",
+  "cellSize": 9,
+  "cellSizeMobile": 12,
+  "colorMode": "sampled",
+  "foreground": "#c9d6ff",
+  "background": "#08090f",
+  "black": 0.08,
+  "white": 0.97,
+  "contrast": 1.4,
+  "gamma": 1.45,
+  "saturation": 1.8,
+  "glyphBrightness": 0.75,
+  "fill": 0.2,
+  "edges": true,
+  "depthEdge": 0.06,
+  "colorEdge": 0.4,
+  "edgeBoost": 1.35,
+  "unlit": true
+}

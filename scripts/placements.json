@@ -1,0 +1,39 @@
+{
+  "od11-a": {
+    "model": "od11",
+    "method": "stands",
+    "near": [-2.59, -2.66],
+    "yawDeg": 0,
+    "radius": 0.3,
+    "maxHeight": 0.36,
+    "cut": { "min": [-0.19, 0, -0.19], "max": [0.19, 0.36, 0.19] }
+  },
+  "od11-b": {
+    "model": "od11",
+    "method": "stands",
+    "near": [-2.77, 2.16],
+    "yawDeg": 0,
+    "radius": 0.3,
+    "maxHeight": 0.36,
+    "cut": { "min": [-0.19, 0, -0.19], "max": [0.19, 0.36, 0.19] }
+  },
+  "guitar": {
+    "model": "guitar",
+    "method": "stands",
+    "near": [2.9, -0.55],
+    "yawDeg": -90,
+    "radius": 0.38,
+    "maxHeight": 0.75,
+    "cut": { "min": [-0.27, 0, -0.065], "max": [0.27, 0.78, 0.34] }
+  },
+  "whiteboard": {
+    "model": "whiteboard",
+    "method": "wall",
+    "near": [3.09, 1.68],
+    "height": 1.36,
+    "yawDeg": -90,
+    "sizeMm": [1829, 1219],
+    "cut": { "min": [-0.925, -0.612, -0.08], "max": [0.925, 0.63, 0.06] },
+    "patch": [-0.96, -0.62, 0.96, 0.65]
+  }
+}

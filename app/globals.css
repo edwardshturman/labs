@@ -1,0 +1,11 @@
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  margin: 0;
+  background: #08090f;
+  color: #c9d6ff;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}

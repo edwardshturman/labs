@@ -1,0 +1,26 @@
+# Dependencies
+/node_modules/
+
+# Next.js
+/.next/
+/out/
+
+# Env
+.env*
+
+# Vercel
+.vercel
+
+# Misc
+.DS_Store
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
+
+# Assets
+/assets/
+cs-labs-ascii-brief.md
+
+# Scan pipeline
+__pycache__/
