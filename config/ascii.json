@@ -1,6 +1,6 @@
 {
   "ramp": " .,:;+xX#%@",
-  "cellSize": 9,
+  "cellSize": 10,
   "cellSizeMobile": 12,
   "colorMode": "sampled",
   "foreground": "#c9d6ff",
@@ -11,7 +11,7 @@
   "gamma": 1.45,
   "saturation": 1.8,
   "glyphBrightness": 0.75,
-  "fill": 0.2,
+  "fill": 0.6,
   "edges": false,
   "depthEdge": 0.06,
   "colorEdge": 0.4,
