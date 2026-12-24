@@ -83,7 +83,7 @@ export async function startLab(
     if (document.hidden) return
     const delta = (now - last) / 1000
     last = now
-    visitor.update(now / 1000, delta)
+    visitor.update(delta)
     lab.fadeHallway(visitor.at)
     composer.render(delta)
   })

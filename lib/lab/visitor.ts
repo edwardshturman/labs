@@ -3,7 +3,7 @@ import cameraConfig from "@/config/camera.json"
 import layout from "@/config/layout.json"
 import type { Collider } from "./collider"
 
-const { pitchDeg, walkSpeed, bob, breathing } = cameraConfig
+const { pitchDeg, walkSpeed, stride, bob, breathing } = cameraConfig
 const RUN = 1.7
 const MAX_PITCH = MathUtils.degToRad(85)
 const MOUSE = 0.0022 // radians per pixel while the pointer is locked
@@ -36,6 +36,7 @@ export function createVisitor(
   let pitch = MathUtils.degToRad(pitchDeg)
   let calm = 1 // 1 at rest, 0 while walking
   let steps = 0 // steps walked so far; each whole number is a footfall
+  let breaths = 0 // how far through the current breath, 0 to 1
   let bobbing = 0 // 0 at rest, 1 at walking speed
   let dragged = 0
 
@@ -117,7 +118,7 @@ export function createVisitor(
         MathUtils.euclideanModulo(-MathUtils.radToDeg(yaw), 360)
       )
     },
-    update(seconds: number, delta: number) {
+    update(delta: number) {
       const dt = Math.min(delta, 0.1)
       let right = 0
       let forward = 0
@@ -127,7 +128,9 @@ export function createVisitor(
       }
       const length = Math.hypot(right, forward) || 1
       const speed =
-        walkSpeed * (held.has("ShiftLeft") || held.has("ShiftRight") ? RUN : 1)
+        walkSpeed *
+        strideToward(right, forward) *
+        (held.has("ShiftLeft") || held.has("ShiftRight") ? RUN : 1)
       const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)]
       const ease = 1 - Math.exp(-dt * 10)
       velocity.x +=
@@ -140,9 +143,13 @@ export function createVisitor(
 
       // driven by the ground actually covered, so walking into a wall does not bob; faster means longer steps too
       const pace = dt > 0 ? Math.hypot(at.x - x, at.z - z) / dt / walkSpeed : 0
+      const reach = strideToward(
+        velocity.x * cos - velocity.z * sin,
+        -velocity.x * sin - velocity.z * cos
+      )
       steps +=
         (pace * walkSpeed * dt) /
-        (bob.stepLength * Math.sqrt(Math.max(1, pace)))
+        (bob.stepLength * reach * Math.sqrt(Math.max(1, pace / reach)))
       bobbing +=
         ((still.matches ? 0 : Math.min(pace, 1.25)) - bobbing) *
         (1 - Math.exp(-dt * 8))
@@ -153,11 +160,10 @@ export function createVisitor(
 
       calm +=
         ((moving ? 0 : 1) - calm) * (1 - Math.exp(-dt * (moving ? 6 : 1.5)))
+      breaths = (breaths + dt / breathing.periodSeconds) % 1
       const breath = still.matches
         ? 0
-        : (calm *
-            (1 - Math.cos((seconds / breathing.periodSeconds) * Math.PI * 2))) /
-          2
+        : (calm * (1 - Math.cos(breaths * Math.PI * 2))) / 2
       camera.rotation.set(
         pitch - MathUtils.degToRad(bounce * bob.nodDeg),
         yaw,
@@ -174,6 +180,14 @@ export function createVisitor(
       if (locked()) document.exitPointerLock()
     }
   }
+}
+
+/** Steps are shorter, and so slower, sideways and backward. 1 is straight ahead; diagonals fall in between. */
+function strideToward(right: number, forward: number) {
+  const length = Math.hypot(right, forward)
+  if (!length) return 1
+  const ahead = forward < 0 ? stride.backward : 1
+  return length / Math.hypot(right / stride.sideways, forward / ahead)
 }
 
 function isTyping(target: EventTarget | null) {

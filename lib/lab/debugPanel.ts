@@ -64,12 +64,15 @@ export function openDebugPanel(
   edges.add(params, "edgeBoost", 0.5, 3, 0.05)
 
   // read by the visitor and the hallway fade every frame
-  const { bob, breathing, hallway } = cameraConfig
+  const { stride, bob, breathing, hallway } = cameraConfig
   const body = gui.addFolder("body")
   body.add(cameraConfig, "eyeHeight", 1.2, 1.8, 0.01).name("eye height (m)")
   body.add(bob, "rise", 0, 0.12, 0.005).name("bob up (m)")
   body.add(bob, "sway", 0, 0.08, 0.002).name("bob sideways (m)")
   body.add(bob, "stepLength", 0.4, 1.5, 0.05).name("step length (m)")
+  body.add(stride, "sideways", 0.4, 1, 0.05).name("sideways step (×)")
+  body.add(stride, "backward", 0.4, 1, 0.05).name("backward step (×)")
+  body.add(breathing, "periodSeconds", 2, 20, 0.5).name("breath duration (s)")
   body.add(breathing, "forward", 0, 0.1, 0.005).name("breath forward (m)")
   body.add(breathing, "rise", 0, 0.05, 0.002).name("breath up (m)")
   const hall = gui.addFolder("hallway: how far you see in")

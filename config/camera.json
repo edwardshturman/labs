@@ -2,14 +2,15 @@
   "eyeHeight": 1.5,
   "pitchDeg": -4,
   "walkSpeed": 1.5,
+  "stride": { "sideways": 0.8, "backward": 0.7 },
   "bob": {
     "stepLength": 0.75,
-    "rise": 0.045,
-    "sway": 0.022,
+    "rise": 0.06,
+    "sway": 0,
     "rollDeg": 0.35,
     "nodDeg": 0.5
   },
-  "breathing": { "periodSeconds": 9, "forward": 0.02, "rise": 0.012 },
+  "breathing": { "periodSeconds": 7, "forward": 0.02, "rise": 0.012 },
   "hallway": {
     "nearDistance": 0.8,
     "farDistance": 4.5,
