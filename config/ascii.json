@@ -12,7 +12,7 @@
   "saturation": 1.8,
   "glyphBrightness": 0.75,
   "fill": 0.2,
-  "edges": true,
+  "edges": false,
   "depthEdge": 0.06,
   "colorEdge": 0.4,
   "edgeBoost": 1.35,
