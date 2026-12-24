@@ -13,7 +13,7 @@
   "hallway": {
     "nearDistance": 0.8,
     "farDistance": 4.5,
-    "nearReach": 3.4,
-    "farReach": 0.5
+    "nearReach": 4.5,
+    "farReach": 3
   }
 }
