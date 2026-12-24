@@ -7,7 +7,8 @@ Everything new is coloured from the scan's own texture. In order:
   2. floor     replace the floor by one flat quad, baked from above, holes and smears painted over
   3. tables    replace the ragged tables by modeled ones: tops baked the same way, T-legs where the scan shows them
   4. shell     closed walls and ceiling just behind the scanned ones, so cracks show wall, not void
-  5. tidy      drop geometry outside the walls (window reflections) and stubs hanging mid-air
+  5. ceiling   repaint the tile the projector hung from, as if it had never been there
+  6. tidy      drop geometry outside the walls (window reflections) and stubs hanging mid-air
 
 Reads assets/source/room.glb and room.config.json (positions in metres, x/z).
 Writes assets/source/room-repaired.glb and the baked textures in assets/source/repair/.
@@ -20,6 +21,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
+from mathutils import Matrix  # noqa: E402
 import scanlib as sl  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -146,8 +148,8 @@ def floor_height(c, n, a):
     return sample
 
 
-def bake_top(obj, keep, px, name):
-    """Straight-down view of some triangles, as (rgb, valid)."""
+def bake_top(obj, keep, px, name, from_below=False):
+    """Straight-down (or straight-up) view of some triangles, as (rgb, valid); rows run along z either way."""
     part = obj.copy()
     part.data = obj.data.copy()
     bpy.context.collection.objects.link(part)
@@ -157,12 +159,14 @@ def bake_top(obj, keep, px, name):
     s.render.film_transparent = True
     s.render.image_settings.color_mode = "RGBA"
     cam = sl.add_camera((0, 30, 0), None, ortho=SPAN, up_north=True)
+    if from_below:
+        cam.matrix_world = Matrix(((1, 0, 0, 0), (0, -1, 0, 0), (0, 0, -1, -30), (0, 0, 0, 1)))
     path = os.path.join(OUT, f"{name}-raw.png")
     sl.render(path)
     obj.hide_render = False
     bpy.data.objects.remove(part)
     bpy.data.objects.remove(cam)
-    a = read_image(path)
+    a = read_image(path)[::-1 if from_below else 1]
     os.remove(path)
     return a[..., :3], a[..., 3] > 0.99
 
@@ -180,16 +184,60 @@ def bake_floor(obj, keep):
             hole |= ((np.abs(d @ across) < FOOT / 2 + 0.1) & (np.abs(d @ along) < 0.08)).reshape(px, px)
     for x0, z0, x1, z1 in CFG["floorRedo"]:
         hole[at(z0):at(z1), at(x0):at(x1)] = True
-    x0, z0, x1, z1 = map(at, CFG["carpetSample"])
-    grain = rgb[z0:z1, x0:x1]
+    return write_image("floor", paint_over(rgb, hole, [at(v) for v in CFG["carpetSample"]]))
+
+
+def paint_over(rgb, hole, sample):
+    """Continue the surroundings into the hole, with the grain of a clean sample [x0, y0, x1, y1] on top."""
+    x0, y0, x1, y1 = sample
+    grain = rgb[y0:y1, x0:x1]
     grain = grain - blur(grain, 12)
     grain = np.concatenate([grain, grain[::-1]], 0)
     grain = np.concatenate([grain, grain[:, ::-1]], 1)
-    tiles = [math.ceil(px / k) for k in grain.shape[:2]]
-    grain = np.tile(grain, (*tiles, 1))[:px, :px]
+    h, w = hole.shape
+    grain = np.tile(grain, (math.ceil(h / grain.shape[0]), math.ceil(w / grain.shape[1]), 1))[:h, :w]
     soft = blur(hole.astype(float), 3)[..., None]
     smooth = fill(rgb, ~hole)
-    return write_image("floor", rgb * (1 - soft) * ~hole[..., None] + (smooth + grain) * np.where(hole[..., None], 1, soft))
+    return rgb * (1 - soft) * ~hole[..., None] + (smooth + grain) * np.where(hole[..., None], 1, soft)
+
+
+def redo_ceiling(obj, c, n, a, flat):
+    """A new sheet for one ceiling tile: (image, faces, uvs) and the scanned triangles it replaces."""
+    px, margin = 4096, 0.05
+    ceiling = (n[:, 1] < -0.5) & (c[:, 1] > 2.35) & (c[:, 1] < 2.6)
+    rgb, valid = bake_top(obj, ceiling, px, "ceiling", from_below=True)
+    at = lambda v: int((v + SPAN / 2) / SPAN * px)  # noqa: E731
+    x0, z0, x1, z1 = CFG["ceilingRedo"]
+    hole = ~valid
+    hole[at(z0):at(z1), at(x0):at(x1)] = True
+    # only the tile's surroundings matter: work on a crop that also holds the sample
+    s0, t0, s1, t1 = CFG["ceilingSample"]
+    left, top = at(min(x0, s0) - 0.2), at(min(z0, t0) - 0.2)
+    crop = np.s_[top:at(max(z1, t1) + 0.2), left:at(max(x1, s1) + 0.2)]
+    done = paint_over(rgb[crop], hole[crop], [at(s0) - left, at(t0) - top, at(s1) - left, at(t1) - top])
+    u0, v0, u1, v1 = at(x0 - margin), at(z0 - margin), at(x1 + margin), at(z1 + margin)
+    image = write_image("ceiling", done[v0 - top:v1 - top, u0 - left:u1 - left])
+
+    # follow the scanned ceiling at the rim, a hair behind it, so that the ragged cut does not show
+    near = lambda x, z: ceiling & (np.abs(flat[:, 0] - x) < 0.09) & (np.abs(flat[:, 1] - z) < 0.09)  # noqa: E731
+    world = lambda k: k / px * SPAN - SPAN / 2  # noqa: E731
+    xs, zs = np.linspace(world(u0), world(u1), 5), np.linspace(world(v0), world(v1), 9)
+    y = np.zeros((9, 5, 1))
+    rim = np.ones((9, 5), bool)
+    rim[1:-1, 1:-1] = False
+    for i, j in zip(*np.nonzero(rim)):
+        t = near(xs[j], zs[i])
+        y[i, j] = np.average(c[t, 1], weights=a[t])
+    y = fill(y, rim)[..., 0] + 0.003
+    faces, uvs = [], []
+    for i in range(8):
+        for j in range(4):
+            k = [(i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)]
+            faces.append([(xs[q], y[p, q], zs[p]) for p, q in k])
+            uvs.append([(q / 4, 1 - p / 8) for p, q in k])
+    print(f"ceiling tile: rim at {y[rim].min():.3f} to {y[rim].max():.3f} m")
+    gone = (flat[:, 0] > x0) & (flat[:, 0] < x1) & (flat[:, 1] > z0) & (flat[:, 1] < z1) & (c[:, 1] > 1.7)
+    return image, faces, uvs, gone
 
 
 def bake_shell(c, n, a, colour):
@@ -427,13 +475,16 @@ def main():
         tops.append(top)
         top_uvs.append([(x / SPAN + 0.5, 0.5 - z / SPAN) for x, _, z in top])
         parts += rim
+    ceiling_image, tile, tile_uvs, gone = redo_ceiling(room, c, n, a, flat)
+    drop |= gone
+    ceiling = add_mesh("ceiling", ceiling_image, tile, tile_uvs)
     floor = add_mesh("floor", floor_image, *floor_quad)      # only now: the bakes must not see it
     tables = add_mesh("tables", table_image, tops, top_uvs)
 
     # 4. shell (the tables' legs and rims share its texture)
     shell = add_mesh("shell", shell_image, faces + [f for f, _ in parts], uvs + [[swatches[name]] * len(f) for f, name in parts])
 
-    # 5. tidy
+    # 6. tidy
     hallway = (c[:, 2] > 3.0) & (flat[:, 0] > -1.6) & (flat[:, 0] < 2.6) & ~((flat[:, 0] > 0.68) & (c[:, 2] < 3.3))
     outside = ~inside(flat, grown(OUTLINE, SHELL_GAP - 0.005)) & ~hallway
     outside |= (c[:, 1] > SHELL_TOP - 0.01) & ~hallway
@@ -466,7 +517,7 @@ def main():
         t.links.new(bsdf.outputs[0], next(x for x in t.nodes if x.type == "OUTPUT_MATERIAL").inputs[0])
     room.data.materials[0].name = "scan"
     bpy.ops.object.select_all(action="DESELECT")
-    for o in (floor, tables, shell, room):
+    for o in (floor, tables, ceiling, shell, room):
         o.select_set(True)
     bpy.context.view_layer.objects.active = room
     bpy.ops.object.join()
