@@ -1,17 +1,26 @@
 import GUI from "lil-gui"
 import cameraConfig from "@/config/camera.json"
 import type { AsciiParams } from "./ascii/params"
+import type { Still } from "./captureStill"
+
+// A still stretches to the window, so its cells match the live ones exactly in a window this tall.
+// The aspects reach the sides of ultrawide screens, and of phones on their side.
+const STILLS = {
+  desktop: { height: 1000, aspect: 3 },
+  touch: { height: 720, aspect: 2.2 }
+}
 
 interface Tools {
   visitor: { at: { x: number; z: number }; headingDeg: number }
   setFilter(on: boolean): void
+  captureStill(cols: number, rows: number): Still
 }
 
 /** Development only: `__DEV_PANEL__` keeps this out of production builds. */
 export function openDebugPanel(
   params: AsciiParams,
   apply: () => void,
-  { visitor, setFilter }: Tools
+  { visitor, setFilter, captureStill }: Tools
 ) {
   const gui = new GUI({ title: "ascii" })
   gui.onChange(apply)
@@ -81,10 +90,24 @@ export function openDebugPanel(
 
   const actions = {
     ascii: () => download("ascii.json", params),
-    camera: () => download("camera.json", cameraConfig)
+    camera: () => download("camera.json", cameraConfig),
+    still() {
+      const capture = (
+        { height, aspect }: { height: number; aspect: number },
+        cellSize: number
+      ) => {
+        const rows = Math.round(height / cellSize)
+        return captureStill(Math.round((rows * aspect) / 0.6), rows)
+      }
+      download("still.json", {
+        desktop: capture(STILLS.desktop, params.cellSize),
+        touch: capture(STILLS.touch, params.cellSizeMobile)
+      })
+    }
   }
   gui.add(actions, "ascii").name("export ascii.json")
   gui.add(actions, "camera").name("export camera.json")
+  gui.add(actions, "still").name("export still.json")
   return () => {
     removeEventListener("keydown", onKey)
     gui.destroy()

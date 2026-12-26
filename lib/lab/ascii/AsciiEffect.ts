@@ -229,6 +229,19 @@ export class AsciiEffect extends Effect {
     this.uniforms.get("uBypass")!.value = on
   }
 
+  /** Cell size in device pixels. */
+  get cell() {
+    return this.uniforms.get("uCell")!.value as Vector2
+  }
+
+  /** The cells of the last frame, top row first: linear color and edge direction, as half floats. */
+  readCells(renderer: WebGLRenderer) {
+    const { width: cols, height: rows } = this.cells
+    const data = new Uint16Array(cols * rows * 4)
+    renderer.readRenderTargetPixels(this.cells, 0, 0, cols, rows, data)
+    return { cols, rows, data }
+  }
+
   /** Push the current parameters into the shaders. Call after changing any of them. */
   apply(params: AsciiParams, mobile: boolean) {
     const u = this.uniforms

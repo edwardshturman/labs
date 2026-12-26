@@ -1,0 +1,44 @@
+/* Covers the screen by height, as the live camera does, so both show the same view. */
+.still {
+  --cell: max(100dvh / var(--rows), 100vw / (var(--cols) * 0.6));
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: calc(var(--cols) * var(--cell) * 0.6);
+  height: calc(var(--rows) * var(--cell));
+  background-size: 100% 100%;
+  image-rendering: pixelated;
+  user-select: none;
+}
+
+/* the same rule gives the live view its larger cells; only one still is drawn */
+.touch {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .desktop {
+    display: none;
+  }
+
+  .touch {
+    display: block;
+  }
+}
+
+.text {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background-clip: text;
+  background-size: 100% 100%;
+  color: transparent;
+  font-family: inherit;
+  font-size: var(--cell);
+  font-variant-ligatures: none;
+  font-weight: 600;
+  letter-spacing: calc(var(--cell) * 0.6 - 1ch);
+  line-height: 1;
+  text-size-adjust: none;
+}

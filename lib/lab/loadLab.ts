@@ -61,7 +61,8 @@ export async function loadLab(
 ): Promise<Lab> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   const { scene: root } = await loader.loadAsync(url, (e) => {
-    if (e.lengthComputable) onProgress(e.loaded / e.total)
+    // the server compresses the file, so its Content-Length is missing or too small
+    onProgress(Math.min(1, e.loaded / __LAB_BYTES__))
   })
 
   const interactiveObjects = new Map<string, Object3D>()
