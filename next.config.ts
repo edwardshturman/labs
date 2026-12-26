@@ -6,6 +6,7 @@ const config = (phase: string): NextConfig => ({
   cacheComponents: true,
   partialPrefetching: true,
   reactCompiler: true,
+  devIndicators: { position: "bottom-right" }, // the joystick rests at the bottom left
   compiler: {
     define: {
       // false in production, so the tuning panel is dropped from the bundle

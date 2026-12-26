@@ -1,6 +1,6 @@
-/* Covers the screen by height, as the live camera does, so both show the same view. */
+/* Covers its container by height, as the live camera does, so both show the same view. */
 .still {
-  --cell: max(100dvh / var(--rows), 100vw / (var(--cols) * 0.6));
+  --cell: max(100cqh / var(--rows), 100cqw / (var(--cols) * 0.6));
   position: absolute;
   top: 50%;
   left: 50%;

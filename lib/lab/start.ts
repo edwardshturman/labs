@@ -15,24 +15,27 @@ import { defaultParams } from "./ascii/params"
 import { ScenePass } from "./ascii/ScenePass"
 import { loadCollider } from "./loadCollider"
 import { loadLab } from "./loadLab"
-import { createVisitor } from "./visitor"
+import { createVisitor, type Walking } from "./visitor"
 
 const MAX_PIXEL_RATIO = 1.5
 
 interface Options {
   signal: AbortSignal
+  /** The on-screen joystick. */
+  stick: HTMLElement
   onProgress(fraction: number): void
+  onWalk(walking: Walking): void
   /** The browser can take the GPU away from a running page, and give it back later. */
   onInterrupt(interrupted: boolean): void
 }
 
 /**
  * Runs the lab on a canvas. Resolves once the first frame is drawn; rejects if WebGL2 or the model is unavailable.
- * `enter` locks the pointer for walking and must be called from a click.
+ * `enter` starts walking and must be called from a click, as it may lock the pointer.
  */
 export async function startLab(
   canvas: HTMLCanvasElement,
-  { signal, onProgress, onInterrupt }: Options
+  { signal, stick, onProgress, onWalk, onInterrupt }: Options
 ) {
   signal.throwIfAborted()
   const params = defaultParams()
@@ -67,7 +70,7 @@ export async function startLab(
   scene.add(sun)
 
   const camera = new PerspectiveCamera(68, 1, 0.05, 40)
-  const visitor = createVisitor(camera, canvas, collider)
+  const visitor = createVisitor(camera, collider, { canvas, stick, onWalk })
 
   const composer = new EffectComposer(renderer, {
     frameBufferType: HalfFloatType
@@ -113,7 +116,7 @@ export async function startLab(
   canvas.addEventListener(
     "webglcontextlost",
     () => {
-      if (document.pointerLockElement === canvas) document.exitPointerLock()
+      visitor.leave()
       onInterrupt(true)
     },
     { signal }
@@ -167,6 +170,7 @@ export async function startLab(
 
   return {
     enter: visitor.enter,
+    leave: visitor.leave,
     stop() {
       closePanel?.()
       renderer.setAnimationLoop(null)

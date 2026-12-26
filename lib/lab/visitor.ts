@@ -2,6 +2,7 @@ import { MathUtils, type PerspectiveCamera } from "three"
 import cameraConfig from "@/config/camera.json"
 import layout from "@/config/layout.json"
 import type { Collider } from "./collider"
+import { createTouchControls, LOOK } from "./touchControls"
 
 const { pitchDeg, walkSpeed, stride, bob, breathing } = cameraConfig
 const RUN = 1.7
@@ -19,12 +20,22 @@ const AXES: Record<string, [right: number, forward: number]> = {
   ArrowRight: [1, 0]
 }
 
-/** Where the visitor stands and looks. Walks with the keyboard; at rest, breathes: a tiny move forward and up, and back.
- *  Reads cameraConfig every frame, so the debug panel can change it live. */
+/** How the visitor is walking: with the pointer locked, with on-screen controls, or not yet. */
+export type Walking = "mouse" | "touch" | null
+
+interface Controls {
+  canvas: HTMLCanvasElement
+  /** The on-screen joystick. */
+  stick: HTMLElement
+  onWalk(walking: Walking): void
+}
+
+/** Where the visitor stands and looks. Walks with the keyboard or two thumbs; at rest, breathes: a tiny move forward
+ *  and up, and back. Reads cameraConfig every frame, so the debug panel can change it live. */
 export function createVisitor(
   camera: PerspectiveCamera,
-  canvas: HTMLCanvasElement,
-  collider: Collider
+  collider: Collider,
+  { canvas, stick, onWalk }: Controls
 ) {
   const still = matchMedia("(prefers-reduced-motion: reduce)")
   const listeners = new AbortController()
@@ -38,22 +49,51 @@ export function createVisitor(
   let steps = 0 // steps walked so far; each whole number is a footfall
   let breaths = 0 // how far through the current breath, 0 to 1
   let bobbing = 0 // 0 at rest, 1 at walking speed
-  let dragged = 0
+  let walking: Walking = null
+  // decides how to walk; before anything is pressed, go by the device
+  let pointer = matchMedia("(pointer: coarse)").matches ? "touch" : "mouse"
 
   const look = (dx: number, dy: number) => {
     yaw = (yaw + dx) % (Math.PI * 2)
     pitch = MathUtils.clamp(pitch + dy, -MAX_PITCH, MAX_PITCH)
   }
+  const touch = createTouchControls(canvas, stick, look, signal)
+  const walk = (how: Walking) => {
+    if (how === walking) return
+    walking = how
+    touch.active = how === "touch"
+    onWalk(how)
+  }
+  const locked = () => document.pointerLockElement === canvas
   const enter = () => {
+    // phones have no pointer lock
+    if (pointer !== "mouse" || !("requestPointerLock" in canvas))
+      return walk("touch")
     // rejected when asked again right after Esc; the next click works
     void Promise.resolve(canvas.requestPointerLock()).catch(() => {})
   }
-  const locked = () => document.pointerLockElement === canvas
+  const leave = () => {
+    if (locked()) document.exitPointerLock()
+    else walk(null)
+  }
+  document.addEventListener(
+    "pointerlockchange",
+    () => walk(locked() ? "mouse" : null),
+    { signal }
+  )
+  addEventListener("pointerdown", (e) => (pointer = e.pointerType), {
+    signal,
+    capture: true
+  })
 
+  // before walking, a finger looks around as it does while walking; a mouse pulls the picture along
+  let drag: { id: number; x: number; y: number } | null = null
+  let dragged = 0
   canvas.addEventListener(
     "pointerdown",
     (e) => {
-      if (!e.isPrimary || locked()) return
+      if (!e.isPrimary || walking) return
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
       dragged = 0
       canvas.setPointerCapture(e.pointerId)
     },
@@ -67,25 +107,24 @@ export function createVisitor(
           MathUtils.clamp(v, -MAX_JUMP, MAX_JUMP)
         )
         look(-dx * MOUSE, -dy * MOUSE)
-      } else if (canvas.hasPointerCapture(e.pointerId)) {
-        // dragging pulls the picture along with the pointer
+      } else if (drag?.id === e.pointerId) {
+        const [dx, dy] = [e.clientX - drag.x, e.clientY - drag.y]
         const perPixel = MathUtils.degToRad(camera.fov) / canvas.clientHeight
-        dragged += Math.abs(e.movementX) + Math.abs(e.movementY)
-        look(e.movementX * perPixel, e.movementY * perPixel)
+        dragged += Math.abs(dx) + Math.abs(dy)
+        if (e.pointerType === "mouse") look(dx * perPixel, dy * perPixel)
+        else look(-dx * LOOK, -dy * LOOK)
+        drag.x = e.clientX
+        drag.y = e.clientY
       }
     },
     { signal }
   )
+  for (const type of ["pointerup", "pointercancel"] as const)
+    canvas.addEventListener(type, () => (drag = null), { signal })
   canvas.addEventListener(
     "click",
-    (e) => {
-      if (
-        e instanceof PointerEvent &&
-        e.pointerType === "mouse" &&
-        dragged < 6 &&
-        !locked()
-      )
-        enter()
+    () => {
+      if (!walking && dragged < 6) enter()
     },
     { signal }
   )
@@ -94,6 +133,7 @@ export function createVisitor(
     "keydown",
     (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return
+      if (e.code === "Escape") leave() // the browser does this itself for a locked pointer
       if (e.code in AXES) e.preventDefault()
       held.add(e.code)
     },
@@ -112,6 +152,7 @@ export function createVisitor(
   camera.rotation.order = "YXZ"
   return {
     enter,
+    leave,
     at,
     get headingDeg() {
       return Math.round(
@@ -120,13 +161,12 @@ export function createVisitor(
     },
     update(delta: number) {
       const dt = Math.min(delta, 0.1)
-      let right = 0
-      let forward = 0
+      let { right, forward } = touch.move
       for (const code of held) {
         right += AXES[code]?.[0] ?? 0
         forward += AXES[code]?.[1] ?? 0
       }
-      const length = Math.hypot(right, forward) || 1
+      const length = Math.max(1, Math.hypot(right, forward)) // the stick can be pushed part-way
       const speed =
         walkSpeed *
         strideToward(right, forward) *

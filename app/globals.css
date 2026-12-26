@@ -9,3 +9,9 @@ body {
   color: #c9d6ff;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
+
+/* one screen: nothing scrolls, and pulling down does not reload */
+html {
+  overflow: hidden;
+  overscroll-behavior: none;
+}

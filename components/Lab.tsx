@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState, type ReactNode } from "react"
+import type { Walking } from "@/lib/lab/visitor"
 import styles from "./Lab.module.css"
 
 const BAR = 24
@@ -8,8 +9,9 @@ const BAR = 24
 /** The live lab. `children` is a still of it, shown while it loads and whenever it cannot run. */
 export function Lab({ children }: { children: ReactNode }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const enter = useRef<() => void>(null)
-  const [walking, setWalking] = useState(false)
+  const stick = useRef<HTMLDivElement>(null)
+  const lab = useRef<{ enter(): void; leave(): void }>(null)
+  const [walking, setWalking] = useState<Walking>(null)
   const [progress, setProgress] = useState(0)
   const [state, setState] = useState<"loading" | "live" | "still">("loading")
 
@@ -21,6 +23,8 @@ export function Lab({ children }: { children: ReactNode }) {
       .then(({ startLab }) =>
         startLab(canvas.current!, {
           signal,
+          stick: stick.current!,
+          onWalk: setWalking,
           onProgress(fraction) {
             if (!signal.aborted) setProgress(fraction)
           },
@@ -29,10 +33,10 @@ export function Lab({ children }: { children: ReactNode }) {
           }
         })
       )
-      .then((lab) => {
-        if (signal.aborted) return lab.stop()
-        stop = lab.stop
-        enter.current = lab.enter
+      .then((started) => {
+        if (signal.aborted) return started.stop()
+        stop = started.stop
+        lab.current = started
         setState("live")
       })
       .catch((error) => {
@@ -41,11 +45,6 @@ export function Lab({ children }: { children: ReactNode }) {
         console.warn(error)
         setState("still")
       })
-    document.addEventListener(
-      "pointerlockchange",
-      () => setWalking(document.pointerLockElement === canvas.current),
-      { signal }
-    )
     return () => {
       abort.abort()
       stop?.()
@@ -54,7 +53,11 @@ export function Lab({ children }: { children: ReactNode }) {
 
   const filled = Math.round(progress * BAR)
   return (
-    <main className={styles.lab} data-state={state}>
+    <main
+      className={styles.lab}
+      data-state={state}
+      data-walking={walking ?? undefined}
+    >
       <div
         className={styles.view}
         role="img"
@@ -74,16 +77,33 @@ export function Lab({ children }: { children: ReactNode }) {
           {".".repeat(BAR - filled)}]
         </p>
       )}
-      {state === "live" &&
-        (walking ? (
-          <p className={`${styles.hint} ${styles.keys}`}>
-            WASD to walk, mouse to look, Esc to stop
+      <div ref={stick} className={styles.stick} aria-hidden>
+        <span className={styles.knob}>@</span>
+      </div>
+      {state === "live" && !walking && (
+        <button className={styles.hint} onClick={() => lab.current?.enter()}>
+          [ <span className={styles.click}>click</span>
+          <span className={styles.tap}>tap</span> to walk ]
+        </button>
+      )}
+      {state === "live" && walking === "mouse" && (
+        <p className={`${styles.hint} ${styles.keys}`}>
+          WASD to walk, mouse to look, Esc to stop
+        </p>
+      )}
+      {state === "live" && walking === "touch" && (
+        <>
+          <p className={`${styles.hint} ${styles.keys} ${styles.thumbs}`}>
+            left thumb walks, right looks
           </p>
-        ) : (
-          <button className={styles.hint} onClick={() => enter.current?.()}>
-            [ click to walk ]
+          <button
+            className={`${styles.hint} ${styles.leave}`}
+            onClick={() => lab.current?.leave()}
+          >
+            [ stop ]
           </button>
-        ))}
+        </>
+      )}
     </main>
   )
 }

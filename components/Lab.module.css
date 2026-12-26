@@ -1,12 +1,21 @@
+/* the part of the window Safari's controls leave free; the variables come from app/layout.tsx */
 .lab {
   position: relative;
-  width: 100%;
+  left: var(--left, 0px);
   height: 100dvh;
-  overflow: hidden;
+  touch-action: none;
 }
 
+/* Runs on behind Safari's controls where they cover the page; everything else stays inside the window.
+   Must not be position: fixed, which Safari never draws there. */
 .view {
-  height: 100%;
+  position: absolute;
+  top: 0;
+  left: calc(-1 * var(--left, 0px));
+  width: calc(100% + var(--left, 0px) + var(--right, 0px));
+  height: calc(100% + var(--below, 0px));
+  overflow: hidden;
+  container-type: size;
 }
 
 .canvas {
@@ -16,6 +25,8 @@
   height: 100%;
   opacity: 0;
   touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* the live view fades in over the still, which then stops being drawn */
@@ -65,11 +76,68 @@ button.hint:focus-visible {
   }
 }
 
-/* walking needs a keyboard for now */
+.tap {
+  display: none;
+}
+
 @media (pointer: coarse) {
-  .hint:not(.bar) {
+  .click {
     display: none;
   }
+
+  .tap {
+    display: inline;
+  }
+}
+
+.leave {
+  top: max(1.5rem, env(safe-area-inset-top));
+  bottom: auto;
+  left: max(1.5rem, env(safe-area-inset-left));
+  translate: none;
+}
+
+/* under the stop button, where no thumb is */
+.thumbs {
+  top: calc(max(1.5rem, env(safe-area-inset-top)) + 3rem);
+  bottom: auto;
+  left: max(1.5rem, env(safe-area-inset-left));
+  translate: none;
+}
+
+/* rests at the bottom left; --x and --y are where a thumb took hold, --dx and --dy how far it pushes */
+.stick {
+  --size: 8rem;
+  position: absolute;
+  top: calc(
+    var(--y, 100% - max(2rem, env(safe-area-inset-bottom)) - var(--size) / 2) -
+      var(--size) / 2
+  );
+  left: calc(
+    var(--x, max(2rem, env(safe-area-inset-left)) + var(--size) / 2) -
+      var(--size) / 2
+  );
+  display: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--size);
+  height: var(--size);
+  border: 1px solid rgb(201 214 255 / 0.15);
+  border-radius: 50%;
+  background: rgb(8 9 15 / 0.7);
+  line-height: 1;
+  pointer-events: none;
+}
+
+[data-state="live"][data-walking="touch"] .stick {
+  display: grid;
+}
+
+.knob {
+  padding: 0.4em 0.7em;
+  background: #c9d6ff;
+  color: #08090f;
+  translate: var(--dx, 0) var(--dy, 0);
 }
 
 /* nothing will load */

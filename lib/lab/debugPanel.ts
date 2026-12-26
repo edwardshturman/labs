@@ -24,6 +24,7 @@ export function openDebugPanel(
 ) {
   const gui = new GUI({ title: "ascii" })
   gui.onChange(apply)
+  if (matchMedia("(pointer: coarse)").matches) gui.close()
 
   // the F key works while walking too, when the pointer is locked and cannot reach the panel
   const view = {
