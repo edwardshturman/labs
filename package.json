@@ -15,9 +15,9 @@
     "prebuild": "bun run lint && bun run format:check",
     "build": "next build",
     "start": "next start",
-    "scene": "python3 scripts/parse_layout.py && scripts/blender.sh scripts/repair_room.py && bun run objects",
+    "scene": "scripts/blender.sh scripts/repair_room.py && bun run objects",
     "objects": "python3 scripts/align_objects.py && scripts/blender.sh scripts/cut_objects.py && scripts/blender.sh scripts/assemble.py && bun run assets",
-    "assets": "node scripts/build-assets.mjs"
+    "assets": "bun scripts/build-assets.ts"
   },
   "lint-staged": {
     "**/*": [
@@ -48,6 +48,7 @@
     "lil-gui": "0.21.0",
     "lint-staged": "17.7.1",
     "meshoptimizer": "1.3.0",
+    "playwright-core": "1.66.1",
     "prettier": "3.10.3",
     "sharp": "0.35.6",
     "typescript": "6.0.3"

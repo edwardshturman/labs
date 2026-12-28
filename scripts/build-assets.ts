@@ -1,14 +1,17 @@
-// Compress assets/source/*.glb into public/models/. Run: bun run assets
-// Uses the assembled lab.glb once Phase B has produced it, the bare room until then.
+// Build both web models and render the previews before replacing any files.
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
-  statSync,
+  renameSync,
+  rmSync,
   writeFileSync
 } from "node:fs"
+import { dirname, join } from "node:path"
 import { parseArgs } from "node:util"
-import { NodeIO } from "@gltf-transform/core"
+import { type Document, NodeIO } from "@gltf-transform/core"
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions"
 import {
   dedup,
@@ -19,10 +22,12 @@ import {
 } from "@gltf-transform/functions"
 import { MeshoptDecoder, MeshoptEncoder } from "meshoptimizer"
 import sharp from "sharp"
+import { capture } from "./capture"
 
 const BUDGET_MB = 8
 const { values: args } = parseArgs({
   options: {
+    preview: { type: "boolean" },
     "room-texture": { type: "string", default: "2048" },
     "object-texture": { type: "string", default: "2048" }
   }
@@ -37,7 +42,7 @@ const io = new NodeIO()
   })
 
 /** name + extras of every node, to prove compression kept them */
-const nodeSummary = (doc) =>
+const nodeSummary = (doc: Document) =>
   doc
     .getRoot()
     .listNodes()
@@ -45,8 +50,8 @@ const nodeSummary = (doc) =>
     .sort()
 
 /** Texture names used by interactive objects; everything else belongs to the room. */
-function objectTextures(doc) {
-  const names = new Set()
+function objectTextures(doc: Document) {
+  const names = new Set<string>()
   for (const node of doc.getRoot().listNodes()) {
     if (!node.getExtras().interactive) continue
     node.traverse((child) => {
@@ -59,7 +64,7 @@ function objectTextures(doc) {
   return names
 }
 
-async function build(source, target) {
+async function build(source: string, target: string) {
   const doc = await io.read(source)
   doc
     .getRoot()
@@ -67,7 +72,7 @@ async function build(source, target) {
     .forEach((t, i) => t.setName(`${i}-${t.getName() || "texture"}`))
   const before = nodeSummary(doc)
   const objects = objectTextures(doc)
-  const pattern = (names) =>
+  const pattern = (names: string[]) =>
     new RegExp(
       `^(${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`
     )
@@ -85,14 +90,16 @@ async function build(source, target) {
   for (const [names, size, quality] of [
     [all.filter((n) => !objects.has(n)), Number(args["room-texture"]), 78],
     [all.filter((n) => objects.has(n)), Number(args["object-texture"]), 88]
-  ]) {
+  ] as const) {
     if (!names.length) continue
     const match = pattern(names)
     for (const t of doc
       .getRoot()
       .listTextures()
       .filter((t) => match.test(t.getName()))) {
-      const image = await sharp(t.getImage(), { limitInputPixels: false })
+      const pixels = t.getImage()
+      if (!pixels) throw new Error(`Missing image for texture ${t.getName()}`)
+      const image = await sharp(pixels, { limitInputPixels: false })
         .resize(size, size, { fit: "inside", withoutEnlargement: true })
         .webp({ quality })
         .toBuffer()
@@ -107,9 +114,9 @@ async function build(source, target) {
     }),
     meshopt({ encoder: MeshoptEncoder, level: "high" })
   )
-  await io.write(target, doc)
+  const bytes = await io.writeBinary(doc)
 
-  const after = nodeSummary(await io.read(target))
+  const after = nodeSummary(await io.readBinary(bytes))
   if (JSON.stringify(before) !== JSON.stringify(after)) {
     console.error("Node names or extras changed during compression:", {
       before,
@@ -117,31 +124,57 @@ async function build(source, target) {
     })
     process.exit(1)
   }
-  const mb = statSync(target).size / 1e6
+  const mb = bytes.length / 1e6
   console.log(
     `${target}  ${mb.toFixed(2)} MB  (${before.length} node${before.length === 1 ? "" : "s"}, names and extras intact)`
   )
-  return mb
+  return Buffer.from(bytes)
 }
 
-mkdirSync("public/models", { recursive: true })
-if (existsSync("assets/source/layout.json"))
-  writeFileSync(
-    "config/layout.json",
-    readFileSync("assets/source/layout.json", "utf8").trimEnd() + "\n"
-  )
-const main = ["assets/source/lab.glb", "assets/source/room.glb"].find(
-  existsSync
-)
-if (!main)
-  throw new Error("Nothing to build. Run scripts/process_scan.py first.")
-let total = await build(main, "public/models/lab.glb")
-if (existsSync("assets/source/lab-collision.glb"))
-  total += await build(
-    "assets/source/lab-collision.glb",
-    "public/models/lab-collision.glb"
-  )
-console.log(
-  `total ${total.toFixed(2)} MB of ${BUDGET_MB} MB budget (source: ${main})`
-)
-if (total > BUDGET_MB) process.exit(1)
+// Keep each rename on the destination filesystem and roll back a partial update.
+function publish(files: Record<string, Buffer>) {
+  type Entry = { dir: string; path: string; previous: string | null }
+  const staged: Entry[] = []
+  const written: Entry[] = []
+  try {
+    for (const [path, bytes] of Object.entries(files)) {
+      mkdirSync(dirname(path), { recursive: true })
+      const dir = mkdtempSync(join(dirname(path), ".publish-"))
+      const previous = existsSync(path) ? join(dir, "previous") : null
+      staged.push({ dir, path, previous })
+      writeFileSync(join(dir, "next"), bytes)
+      if (previous) copyFileSync(path, previous)
+    }
+    for (const entry of staged) {
+      renameSync(join(entry.dir, "next"), entry.path)
+      written.push(entry)
+    }
+  } catch (error) {
+    for (const { path, previous } of written.reverse()) {
+      if (previous) renameSync(previous, path)
+      else rmSync(path, { force: true })
+    }
+    throw error
+  } finally {
+    for (const { dir } of staged) rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+const models: Record<string, Buffer> = {}
+for (const name of ["lab.glb", "lab-collision.glb"]) {
+  const path = `public/models/${name}`
+  models[path] = args.preview
+    ? readFileSync(path)
+    : await build(`assets/source/${name}`, path)
+}
+
+if (!args.preview) {
+  const total =
+    Object.values(models).reduce((sum, bytes) => sum + bytes.length, 0) / 1e6
+  console.log(`total ${total.toFixed(2)} MB of ${BUDGET_MB} MB budget`)
+  if (total > BUDGET_MB) process.exit(1)
+}
+
+const images = await capture(models)
+publish(args.preview ? images : { ...models, ...images })
+console.log("Updated both fallback frames and the Open Graph image.")

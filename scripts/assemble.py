@@ -19,13 +19,14 @@ import scanlib as sl  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE, REVIEW = os.path.join(ROOT, "assets/source"), os.path.join(ROOT, "assets/review")
+CAMERA = json.load(open(os.path.join(ROOT, "config/camera.json")))
+EYE = CAMERA["eyeHeight"]
 COLORS = {"od11-a": (1, 0.35, 0.05), "od11-b": (1, 0.1, 0.6), "guitar": (0.1, 0.9, 0.3), "whiteboard": (0.1, 0.55, 1)}
 VIEWS = {
-    "spawn": None,
-    "back-right": ((1.35, 1.6, -2.55), (-1.2, 0.95, 0.6)),
-    "back-left": ((-2.35, 1.6, -0.1), (2.6, 0.75, 0.35)),
-    "speaker-a": ((-1.9, 1.6, -1.0), (-2.5, 0.45, -2.6)),
-    "speaker-b": ((-2.45, 1.6, 0.75), (-2.65, 0.45, 2.15)),
+    "back-right": ((1.35, EYE, -2.55), (-1.2, 0.95, 0.6)),
+    "back-left": ((-2.35, EYE, -0.1), (2.6, 0.75, 0.35)),
+    "speaker-a": ((-1.9, EYE, -1.0), (-2.5, 0.45, -2.6)),
+    "speaker-b": ((-2.45, EYE, 0.75), (-2.65, 0.45, 2.15)),
 }
 
 
@@ -104,7 +105,6 @@ def main():
     ap.add_argument("--triangles", type=int, default=150_000)
     ap.add_argument("--collision", type=int, default=16_000)
     args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
-    layout = json.load(open(os.path.join(SOURCE, "layout.json")))
     placed = json.load(open(os.path.join(SOURCE, "alignment.json")))
 
     sl.reset()
@@ -127,12 +127,17 @@ def main():
 
     solid = solid_copy([room, *objects.values()])
     print("collision triangles:", decimate(solid, args.collision))
+    # Clean up any degenerate geometry left by welding and decimation before glTF export.
+    if solid.data.validate():
+        solid.data.update()
     export(os.path.join(SOURCE, "lab-collision.glb"), [solid])
     bpy.data.objects.remove(solid)
     print("room triangles:", decimate(room, args.triangles))
     export(os.path.join(SOURCE, "lab.glb"), [room, *objects.values()])
 
     # ---- confirmation renders
+    layout = json.load(open(os.path.join(ROOT, "config/layout.json")))
+    topdown = json.load(open(os.path.join(REVIEW, "topdown.json")))
     for m in room.data.materials:
         t = m.node_tree
         if not any(x.type == "TEX_IMAGE" for x in t.nodes):
@@ -152,15 +157,18 @@ def main():
 
     spawn = layout["spawn"]
     yaw = math.radians(spawn["yawDeg"])
-    eye = np.array([spawn["x"], 1.6, spawn["z"]])
-    views = {**VIEWS, "spawn": (eye, eye + (-math.sin(yaw), -0.08, -math.cos(yaw)))}
+    eye = np.array([spawn["x"], EYE, spawn["z"]])
+    pitch = math.radians(CAMERA["pitchDeg"])
+    views = {**VIEWS, "spawn": (eye, eye + (-math.sin(yaw), math.tan(pitch), -math.cos(yaw)))}
     sl.setup_render(1600, 1000)
     for name, (e, target) in views.items():
         cam = sl.add_camera(e, target, fov_deg=88)
         sl.render(os.path.join(REVIEW, f"confirm-{name}.png"))
         bpy.data.objects.remove(cam)
 
-    span, cut, y = 8.192, 2.1, 2.05
+    span = topdown["widthPx"] / topdown["pixelsPerMeter"]
+    cut = topdown["cutHeight"]
+    y = cut - 0.05
     red, green = sl.flat_material((1, 0.05, 0.03)), sl.flat_material((0.05, 1, 0.1))
     for b in layout["barriers"]:
         sl.add_floor_line(b["a"]["x"], b["a"]["z"], b["b"]["x"], b["b"]["z"], 0.08, y, red)
@@ -174,7 +182,7 @@ def main():
             sl.add_quad([(x + a, y - 0.02, z + b) for a, b in ((-0.13, 0.13), (0.13, 0.13), (0.13, -0.13), (-0.13, -0.13))], sl.flat_material(rgb))
         right = x > 0                                       # labels go on the room's side
         sl.add_text(oid, (x + (-0.25 if right else 0.2), y, z), 0.19, rgb, ("RIGHT" if right else "LEFT", "CENTER"))
-    s = sl.setup_render(2048, 2048)
+    s = sl.setup_render(topdown["widthPx"], topdown["heightPx"])
     s.camera = None
     cam = sl.add_camera((0, 30, 0), None, ortho=span, up_north=True)
     cam.data.clip_start = 30 - cut
