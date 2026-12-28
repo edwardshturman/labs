@@ -11,6 +11,8 @@ import os
 import numpy as np
 from PIL import Image, ImageFilter, ImageOps
 
+from asset_inputs import PHOTOS, input_file
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets/source/standins")
 SCALE_LENGTH = 647.7
@@ -45,9 +47,9 @@ OD11_TOP = [(222, 569), (1938, 589), (1943, 2314), (188, 2319)]
 WHITEBOARD = [(242, 419), (2434, 444), (2388, 1827), (293, 1878)]
 
 
-def photo(path):
+def photo(model):
     """Full-resolution upright photo; picks are half size, so callers scale by 2."""
-    return ImageOps.exif_transpose(Image.open(os.path.join(ROOT, "assets/objects", path))).convert("RGB")
+    return ImageOps.exif_transpose(Image.open(input_file(PHOTOS[model]))).convert("RGB")
 
 
 def homography(src, dst):
@@ -148,7 +150,7 @@ class Atlas:
 
 
 def guitar():
-    im = photo("guitar/front.JPG")
+    im = photo("guitar")
     to_plane = homography(*zip(*GUITAR_PICKS))
     to_photo = np.linalg.inv(to_plane)
     err = np.linalg.norm(project(to_plane, [p for p, _ in GUITAR_PICKS]) - [q for _, q in GUITAR_PICKS], axis=1)
@@ -199,7 +201,7 @@ def guitar():
 def od11():
     atlas = Atlas(2048)
     n = 1760
-    top = warp(photo("od11/top.JPG"), homography([(0, 0), (n, 0), (n, n), (0, n)], OD11_TOP), (n, n))
+    top = warp(photo("od11"), homography([(0, 0), (n, 0), (n, n), (0, n)], OD11_TOP), (n, n))
     atlas.add("top", tone(top, 0.9), 0, 0)
     atlas.add("white", speckle((240, 240), (238, 238, 234), 0.004, 1), 1784, 20)
     atlas.add("black", speckle((240, 240), (22, 22, 24), 0.05, 2), 1784, 300)
@@ -209,7 +211,7 @@ def od11():
 def whiteboard():
     atlas = Atlas(2048)
     w, h = 2048, 1365
-    board = warp(photo("whiteboard/front.JPG"), homography([(0, 0), (w, 0), (w, h), (0, h)], WHITEBOARD), (w, h))
+    board = warp(photo("whiteboard"), homography([(0, 0), (w, 0), (w, h), (0, h)], WHITEBOARD), (w, h))
     a = np.asarray(board, float).min(2)
     local = np.asarray(board.convert("L").filter(ImageFilter.GaussianBlur(45)), float)
     glare = (a > local + 9)

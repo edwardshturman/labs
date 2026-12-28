@@ -10,17 +10,18 @@ import json
 import math
 import os
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 import scanlib as sl  # noqa: E402
+from asset_inputs import ROOM_SCAN, input_file  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RAW = os.path.join(ROOT, "assets/raw/lab.glb")
 SOURCE = os.path.join(ROOT, "assets/source")
 REVIEW = os.path.join(ROOT, "assets/review")
-EYE = 1.6
+EYE = json.load(open(os.path.join(ROOT, "config/camera.json")))["eyeHeight"]
 TOPDOWN_PX = 2048
 TOPDOWN_CUT = 2.1    # hide everything above this height so the ceiling is gone
 CELL = 0.05          # footprint raster, metres
@@ -203,6 +204,9 @@ def render_topdown(lo, hi):
 def render_corners(lo, hi, footprint, fp_lo, verts):
     sl.setup_render(1600, 1000)
     names = {(-1, -1): "back-left", (1, -1): "back-right", (-1, 1): "front-left", (1, 1): "front-right"}
+    # A blocked view must not leave the previous scan's image behind.
+    for name in names.values():
+        Path(REVIEW, f"room-{name}.png").unlink(missing_ok=True)
     for (sx, sz), name in names.items():
         eye = np.array([(lo[0], hi[0])[sx > 0] - sx * 0.35, EYE, (lo[1], hi[1])[sz > 0] - sz * 0.35])
         # walk toward the middle until inside the (non-rectangular) footprint and clear of furniture
@@ -211,9 +215,15 @@ def render_corners(lo, hi, footprint, fp_lo, verts):
         while (not in_footprint(eye + ring, footprint, fp_lo).all()
                or np.linalg.norm(verts - eye, axis=1).min() < 0.55):
             eye = eye + step
-        cam = sl.add_camera(eye, (0, 1.05, 0), fov_deg=88)
-        sl.render(os.path.join(REVIEW, f"room-{name}.png"))
-        bpy.data.objects.remove(cam)
+            if np.dot(eye[[0, 2]], step[[0, 2]]) > 0:
+                # A crowded or irregular room may have no clear view on this diagonal.
+                break
+        else:
+            cam = sl.add_camera(eye, (0, 1.05, 0), fov_deg=88)
+            sl.render(os.path.join(REVIEW, f"room-{name}.png"))
+            bpy.data.objects.remove(cam)
+            continue
+        print(f"Skipping obstructed corner: {name}")
 
 
 def main():
@@ -224,7 +234,7 @@ def main():
         os.makedirs(d, exist_ok=True)
 
     sl.reset()
-    obj = sl.import_scan(RAW)
+    obj = sl.import_scan(input_file(ROOM_SCAN))
     obj.name = obj.data.name = "room"
     verts, tris = sl.get_verts(obj), sl.get_tris(obj)
     report = {"rawBounds": {"min": verts.min(0).round(3).tolist(), "max": verts.max(0).round(3).tolist()},

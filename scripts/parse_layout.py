@@ -1,4 +1,4 @@
-"""Turn the marked-up top-down into assets/source/layout.json.
+"""Turn the marked-up top-down into config/layout.json.
 
     python3 scripts/parse_layout.py [assets/review/topdown-marked.png]     (needs numpy and Pillow)
 
@@ -12,6 +12,8 @@ import sys
 
 import numpy as np
 from PIL import Image
+
+from asset_inputs import input_file
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REVIEW = os.path.join(ROOT, "assets/review")
@@ -47,7 +49,7 @@ def blobs(mask, smallest=150):
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REVIEW, "topdown-marked.png")
     info = json.load(open(os.path.join(REVIEW, "topdown.json")))
-    image = Image.open(path).convert("RGB")
+    image = Image.open(input_file(path)).convert("RGB")
     if image.size != (info["widthPx"], info["heightPx"]):
         raise SystemExit(f"{path} is {image.size}, expected {info['widthPx']} px square: was it cropped or resized?")
     a = np.asarray(image, int)
@@ -72,10 +74,13 @@ def main():
         t = (bar - c) @ axis
         ends = sorted((c + t.min() * axis, c + t.max() * axis), key=tuple)
         barriers.append({"a": point(ends[0]), "b": point(ends[1])})
+    if not barriers:
+        raise SystemExit("Mark the hallway door with a red barrier before importing the layout.")
     barriers.sort(key=lambda s: s["a"]["x"])
     layout = {"spawn": {**point(centre), "yawDeg": yaw}, "barriers": barriers}
-    with open(os.path.join(ROOT, "assets/source/layout.json"), "w") as f:
+    with open(os.path.join(ROOT, "config/layout.json"), "w") as f:
         json.dump(layout, f, indent=2)
+        f.write("\n")
     print(json.dumps(layout, indent=1))
 
 

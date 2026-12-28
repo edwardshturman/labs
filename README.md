@@ -1,0 +1,74 @@
+![The CS labs at USFCA, rendered in ASCII](app/opengraph-image.png)
+
+# the labs
+
+the cs labs is the student-curated common room for computer science at usfca. friends & faculty can drop by to study together, share a space, a cup of tea, and some laughs.
+
+this project is a companion web app for the space, modelled as a digital recreation of it via lidar scan + three.js.
+
+## usage
+
+### navigation & movement
+
+use <kbd>WASD</kbd> and mouse to look around on desktop. on touchscreens, steer with the joystick and drag.
+
+devices with reduced motion enabled have breathing & head bob disabled.
+
+## roadmap
+
+- higher-quality scans
+- interactive objects, e.g.
+  - clicking the whiteboard opens up a collaborative shopping list
+  - clicking the speakers opens up the spotify playlist
+- auth gated to usfca students
+- rescan workflow + automatically realign the layout, repairs, and interactive objects
+
+## running locally
+
+use node 24 & bun (tested on 1.4.2). run `bun install --frozen-lockfile`, then `bun dev` to walk around and tune the camera & ascii filter. for production, run `bun run build && bun start`.
+
+## a note on assets
+
+a fresh clone includes everything the app serves. git tracks the compressed scene & collision mesh in `public/models/`, the desktop & touch fallback frames in `config/still.json`, and the share image above.
+
+git ignores `assets/` because the originals are large and the intermediate files can be regenerated. rebuilding the scene from scratch requires the four original files marked below.
+
+```text
+assets/
+├── raw/
+│   ├── lab.glb                 # required · full lidar scan of the labs
+│   └── objects/                # optional close-up scans for checking dimensions
+├── objects/
+│   ├── guitar/front.jpg        # required · guitar & fretboard
+│   ├── od11/top.jpg            # required · grille for both speakers
+│   └── whiteboard/front.jpg    # required · whiteboard surface
+├── refs/                       # screenshots of the desired ascii style
+├── review/
+│   ├── topdown.png             # generated floor plan
+│   ├── topdown.json            # pixel-to-meter mapping
+│   ├── topdown-marked.png      # optional spawn, direction, and barrier annotations
+│   └── confirm-*.png           # placement checks
+└── source/
+    ├── room.glb                # leveled & centered scan
+    ├── repair/                 # textures for patched surfaces
+    ├── room-repaired.glb       # rebuilt floor, tables, and ceiling patches
+    ├── room-cut.glb            # scanned objects removed
+    ├── standins/               # replacement models, textures, and texture coordinates
+    ├── alignment.json          # object positions & rotations
+    ├── lab.glb                 # assembled scene before compression
+    └── lab-collision.glb       # simplified mesh for walking
+```
+
+## rebuilding the scene
+
+place the original scan & three photos in the paths above. filenames are case-insensitive. install blender 5.3, python 3 (numpy, scipy, and pillow), and google chrome in addition to the app dependencies. set `BLENDER` to the executable if it's outside the default macos location.
+
+run `./build.sh` from the repo root to rebuild the scene & collision mesh, compress both, and refresh the fallback frames & share image. use this after changing repairs in `scripts/room.config.json` or object placements in `scripts/placements.json`.
+
+if you only changed the spawn, camera, or ascii settings, run `./build.sh preview` to refresh the frames & share image. this uses chrome and the checked-in models, so you don't need blender or the original files.
+
+config files you can tweak:
+
+- `config/layout.json` sets the spawn, facing direction, and barriers for the app & blender
+- `config/camera.json` sets eye height & pitch for the app and blender's spawn view
+- `config/ascii.json` controls the filter

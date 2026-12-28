@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 import scanlib as sl  # noqa: E402
+from asset_inputs import input_file  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REVIEW = os.path.join(ROOT, "assets/review")
@@ -66,7 +67,7 @@ def box_on_plane(verts, tris, expected):
 def review(oid, cfg):
     sl.reset()
     path = os.path.join(ROOT, "assets/raw/objects", cfg["scan"])
-    obj = sl.import_scan(path)
+    obj = sl.import_scan(input_file(path))
     verts, tris = sl.get_verts(obj), sl.get_tris(obj)
     checks = box_on_plane(verts, tris, cfg["expectedMm"]) if cfg["method"] == "box-on-plane" else cfg["picks"]
     rows = []
