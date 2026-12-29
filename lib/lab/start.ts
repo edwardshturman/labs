@@ -124,11 +124,10 @@ export async function startLab(
   composer.addPass(scenePass)
   composer.addPass(new EffectPass(camera, ascii))
 
+  const printer = lab.interactiveObjects.get("printer")
   const screen =
-    signedIn &&
-    createPrinterScreen(signedIn, camera, scenePass.target.depthTexture, {
-      turnOn: fromSignIn
-    })
+    printer && createPrinterScreen(printer, signedIn, { turnOn: fromSignIn })
+  if (screen) scene.add(screen.mesh)
 
   const applyParams = () => {
     lab.setUnlit(params.unlit)
@@ -150,8 +149,8 @@ export async function startLab(
   const draw = (delta: number) => {
     visitor.update(delta)
     lab.fadeHallway(visitor.at)
+    screen?.update(delta)
     composer.render(delta)
-    screen?.render(renderer, delta)
     objects?.update(visitor.walking)
   }
   draw(0)
