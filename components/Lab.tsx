@@ -6,16 +6,31 @@ import type { Walking } from "@/lib/lab/visitor"
 import styles from "./Lab.module.css"
 import { LoadingBar } from "./LoadingBar"
 
+/** Signing in leaves the page. The tab remembers, to start back at the printer however it went. */
+const signingIn = {
+  get started() {
+    try {
+      return sessionStorage.getItem("signing-in") !== null
+    } catch {
+      return false // the browser blocks storage
+    }
+  },
+  set started(started) {
+    try {
+      if (started) sessionStorage.setItem("signing-in", "")
+      else sessionStorage.removeItem("signing-in")
+    } catch {}
+  }
+}
+
 export function Lab({
   showSignIn,
   signInFailed,
-  signedIn,
-  justSignedIn
+  signedIn
 }: {
   showSignIn: boolean
   signInFailed: boolean
   signedIn: SignedInVisitor | null
-  justSignedIn: boolean
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const stick = useRef<HTMLDivElement>(null)
@@ -26,29 +41,31 @@ export function Lab({
   const [state, setState] = useState<"loading" | "live" | "still">("loading")
   const [failed, setFailed] = useState(signInFailed)
 
-  // Drop the sign-in result from the URL so a refresh doesn't repeat it.
+  // Drop the sign-in error from the URL so a refresh doesn't repeat it.
   useEffect(() => {
-    if (signInFailed || justSignedIn) window.history.replaceState(null, "", "/")
-  }, [signInFailed, justSignedIn])
+    if (signInFailed) window.history.replaceState(null, "", "/")
+  }, [signInFailed])
 
   useEffect(() => {
     const abort = new AbortController()
     const { signal } = abort
     let stop: (() => void) | undefined
-    let signingIn = false
+    let busy = false
     async function signInWithGoogle() {
-      if (signingIn) return
-      signingIn = true
+      if (busy) return
+      busy = true
       lab.current?.leave()
       setFailed(false)
       try {
         const { signIn } = await import("next-auth/react")
         if (signal.aborted) return
-        await signIn("google", { callbackUrl: "/?welcome=1" })
+        signingIn.started = true
+        await signIn("google")
       } catch {
+        signingIn.started = false
         setFailed(true)
       } finally {
-        signingIn = false
+        busy = false
       }
     }
     import("@/lib/lab/start")
@@ -59,7 +76,7 @@ export function Lab({
           tooltip: tooltip.current!,
           onSignIn: showSignIn ? signInWithGoogle : undefined,
           signedIn: signedIn ?? undefined,
-          justSignedIn,
+          fromSignIn: signingIn.started,
           onWalk: setWalking,
           onProgress(fraction) {
             if (!signal.aborted) setProgress(fraction)
@@ -71,6 +88,7 @@ export function Lab({
       )
       .then((started) => {
         if (signal.aborted) return started.stop()
+        signingIn.started = false
         stop = started.stop
         lab.current = started
         setState("live")
@@ -85,7 +103,7 @@ export function Lab({
       abort.abort()
       stop?.()
     }
-  }, [showSignIn, signedIn, justSignedIn])
+  }, [showSignIn, signedIn])
 
   return (
     <div

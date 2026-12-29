@@ -63,9 +63,8 @@ const options = {
       // NextAuth would add the name and address here. The browser doesn't need them.
       return { expires: session.expires }
     },
-    redirect({ url, baseUrl }) {
-      const welcome = `${baseUrl}/?welcome=1`
-      return url === "/?welcome=1" || url === welcome ? welcome : baseUrl
+    redirect({ baseUrl }) {
+      return baseUrl
     }
   }
 } satisfies NextAuthOptions

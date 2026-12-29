@@ -45,6 +45,11 @@
   transition: visibility 0s 0.8s;
 }
 
+/* back from sign-in, the lab starts at the printer, not at the door as in the still; unless the still is all there is */
+:root[data-signing-in] .lab:not(:has([data-state="still"])) .still {
+  visibility: hidden;
+}
+
 .hint,
 .tooltip {
   position: absolute;

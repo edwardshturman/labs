@@ -34,8 +34,8 @@ interface Options {
   onSignIn?(): void
   /** Shown on the printer's screen. */
   signedIn?: SignedInVisitor
-  /** Start at the printer, as its screen turns on. */
-  justSignedIn?: boolean
+  /** Start at the printer. If its screen is on, watch it turn on. */
+  fromSignIn?: boolean
   /** The offline exporter also takes a screenshot for the share image. */
   stillExport?: boolean
   onProgress(fraction: number): void
@@ -56,7 +56,7 @@ export async function startLab(
     tooltip,
     onSignIn,
     signedIn,
-    justSignedIn = false,
+    fromSignIn = false,
     stillExport,
     onProgress,
     onWalk,
@@ -113,7 +113,7 @@ export async function startLab(
     stick,
     onWalk,
     onObjectClick: objects?.activate,
-    start: justSignedIn ? AT_PRINTER : undefined
+    start: fromSignIn ? AT_PRINTER : undefined
   })
 
   const composer = new EffectComposer(renderer, {
@@ -127,7 +127,7 @@ export async function startLab(
   const screen =
     signedIn &&
     createPrinterScreen(signedIn, camera, scenePass.target.depthTexture, {
-      turnOn: justSignedIn
+      turnOn: fromSignIn
     })
 
   const applyParams = () => {
