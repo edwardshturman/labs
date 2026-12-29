@@ -53,9 +53,9 @@ const options = {
       // The encrypted cookie keeps only the verified address and given name.
       return { email: token.email, name: token.name }
     },
-    session({ session, token }) {
-      // Recheck existing sessions after a list change. /api/auth/session is public.
-      return { expires: session.expires, allowed: isAllowed(token.email) }
+    session({ session }) {
+      // NextAuth would add the name and address here. The browser doesn't need them.
+      return { expires: session.expires }
     },
     redirect({ url, baseUrl }) {
       const welcome = `${baseUrl}/?welcome=1`
@@ -71,6 +71,7 @@ export const handler = signInEnabled
   ? NextAuth(options)
   : () => new Response(null, { status: 503 })
 
+/** The signed-in visitor, or null. Rechecks the allowlist on every read. */
 export async function getLabVisitor() {
   if (!signInEnabled) return null
   // NextAuth can generate a CSRF token even on reads. Skip runtime prerendering.
@@ -79,14 +80,9 @@ export async function getLabVisitor() {
     ...options,
     callbacks: {
       ...options.callbacks,
-      // Only the server-side read needs a name. Keep it off /api/auth/session.
       session({ token }) {
         return isAllowed(token.email) ? { firstName: token.name } : null
       }
     }
   })
-}
-
-export async function hasLabAccess() {
-  return (await getLabVisitor()) !== null
 }

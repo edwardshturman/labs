@@ -11,28 +11,30 @@ export default function Home({ searchParams }: PageProps<"/">) {
         <Still />
       </div>
       <Suspense>
-        <LiveLab searchParams={searchParams} />
+        <LabWithSession searchParams={searchParams} />
       </Suspense>
     </main>
   )
 }
 
-async function LiveLab({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
+async function LabWithSession({
+  searchParams
+}: Pick<PageProps<"/">, "searchParams">) {
   const [visitor, { error, welcome }] = await Promise.all([
     getLabVisitor(),
     searchParams
   ])
-  const greeting =
-    visitor && welcome === "1" && !error
-      ? visitor.firstName
-        ? `[ welcome ${visitor.firstName.toLowerCase()} ]`
-        : "[ welcome ]"
-      : null
-  return (
-    <Lab
-      showSignIn={signInEnabled && !visitor}
-      signInFailed={!!error}
-      greeting={greeting}
-    />
-  )
+  const showSignIn = signInEnabled && !visitor
+  let notice: string | null = null
+  if (visitor && welcome === "1")
+    notice = visitor.firstName
+      ? `[ welcome ${visitor.firstName.toLowerCase()} ]`
+      : "[ welcome ]"
+  else if (showSignIn && error)
+    // NextAuth's code for an account that isn't verified and allowlisted.
+    notice =
+      error === "AccessDenied"
+        ? "sign-in failed. try another google account"
+        : "sign-in failed"
+  return <Lab showSignIn={showSignIn} initialNotice={notice} />
 }

@@ -8,12 +8,10 @@ const BAR = 24
 
 export function Lab({
   showSignIn,
-  signInFailed,
-  greeting
+  initialNotice
 }: {
   showSignIn: boolean
-  signInFailed: boolean
-  greeting: string | null
+  initialNotice: string | null
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const stick = useRef<HTMLDivElement>(null)
@@ -22,15 +20,12 @@ export function Lab({
   const [walking, setWalking] = useState<Walking>(null)
   const [progress, setProgress] = useState(0)
   const [state, setState] = useState<"loading" | "live" | "still">("loading")
-  const [failed, setFailed] = useState(signInFailed)
-  const notice =
-    failed && showSignIn
-      ? "sign-in failed. try another google account"
-      : greeting
+  const [notice, setNotice] = useState(initialNotice)
 
+  // Drop the sign-in result from the URL so a refresh doesn't repeat the notice.
   useEffect(() => {
-    if (greeting) window.history.replaceState(null, "", "/")
-  }, [greeting])
+    if (initialNotice) window.history.replaceState(null, "", "/")
+  }, [initialNotice])
 
   useEffect(() => {
     const abort = new AbortController()
@@ -41,13 +36,13 @@ export function Lab({
       if (signingIn) return
       signingIn = true
       lab.current?.leave()
-      setFailed(false)
+      setNotice(null)
       try {
         const { signIn } = await import("next-auth/react")
         if (signal.aborted) return
         await signIn("google", { callbackUrl: "/?welcome=1" })
       } catch {
-        setFailed(true)
+        setNotice("sign-in failed")
       } finally {
         signingIn = false
       }

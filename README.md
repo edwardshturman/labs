@@ -50,7 +50,7 @@ use the site's origin for `NEXTAUTH_URL`. generate a separate `NEXTAUTH_SECRET` 
 
 the room is public. sign-in stays off without both google credentials, a session secret and a nonempty list. nextauth checks the verified google email against exact, case-insensitive addresses and stores the address and given name in an encrypted http-only session cookie. the given name is used for a brief welcome after sign-in. no database is needed. restart or redeploy after editing the list. existing sessions are checked against the current list on each read.
 
-use `await hasLabAccess()` from `@/auth` inside any future protected server action or route handler. the printer's glow is only a visual cue.
+use `await getLabVisitor()` from `@/auth` inside any future protected server action or route handler, and refuse access when it returns `null`. the printer's glow is only a visual cue.
 
 ## a note on assets
 
