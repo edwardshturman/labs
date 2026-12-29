@@ -74,8 +74,34 @@ export function createObjectInteractions(
   window.addEventListener("blur", clear, { signal })
   window.addEventListener("resize", clear, { signal })
 
+  // Safari doesn't count clicks as user gestures while the pointer is locked, so it blocks their
+  // new tabs. Unlock on press instead: by the release the pointer is free, and that does count.
+  let pressed: ReturnType<typeof pick>
+  window.addEventListener(
+    "pointerdown",
+    (event) => {
+      pressed = undefined
+      if (event.button || document.pointerLockElement !== canvas) return
+      aim.set(0, 0)
+      const target = pick()
+      if (!target?.settings.activate) return
+      pressed = target
+      document.exitPointerLock()
+    },
+    { signal }
+  )
+  // On the window: the walk button is back by now, and may be under the pointer.
+  window.addEventListener(
+    "pointerup",
+    () => {
+      pressed?.settings.activate?.()
+    },
+    { signal }
+  )
+
   // Pick again on click: taps have no hover, and the camera can move between frames.
   const activate = (event: MouseEvent, walking: Walking) => {
+    if (pressed) return true // already activated on release
     if (walking === "mouse") aim.set(0, 0)
     else pointAt(event)
     const target = pick()
