@@ -72,6 +72,7 @@ export function openDebugPanel(
   edges.add(params, "depthEdge", 0.005, 0.3, 0.005)
   edges.add(params, "colorEdge", 0.02, 1, 0.01)
   edges.add(params, "edgeBoost", 0.5, 3, 0.05)
+  edges.add(params, "objectGlow", 0, 1, 0.01)
 
   // read by the visitor and the hallway fade every frame
   const { stride, bob, breathing, hallway } = cameraConfig

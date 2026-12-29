@@ -1,7 +1,6 @@
 import { BlendFunction, Effect } from "postprocessing"
 import {
   Color,
-  DataTexture,
   HalfFloatType,
   Mesh,
   NearestFilter,
@@ -98,7 +97,6 @@ void main() {
 const asciiShader = /* glsl */ `
 uniform sampler2D tCells;
 uniform sampler2D tGlyphs;
-uniform sampler2D tMask;      // white = show the original pixel instead of a glyph
 uniform vec2 uCell;
 uniform vec2 uGrid;
 uniform float uRampLength;
@@ -111,8 +109,21 @@ uniform float uSaturation;
 uniform float uGlyphBrightness;
 uniform float uFill;
 uniform float uEdgeBoost;
+uniform float uObjectGlow;
+uniform float uPixelRatio;
 uniform sampler2D tScene;
 uniform bool uBypass;
+
+// Blur the visible object mask. Only partial coverage lights up, peaking at the silhouette.
+float halo(vec2 uv) {
+  vec2 d = 1.6 * uPixelRatio / resolution;
+  float coverage = (4.0 * texture2D(tScene, uv).a
+    + texture2D(tScene, uv + d).a + texture2D(tScene, uv - d).a
+    + texture2D(tScene, uv + vec2(d.x, -d.y)).a
+    + texture2D(tScene, uv + vec2(-d.x, d.y)).a) / 8.0;
+  float rim = 4.0 * coverage * (1.0 - coverage);
+  return rim * rim;
+}
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
   if (uBypass) {
@@ -146,7 +157,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
     color = color / peak * mix(peak, 1.0, uGlyphBrightness * smoothstep(0.0, 0.05, peak));
   }
   vec3 ascii = mix(uBackground + color * uFill * t, color * boost, ink);
-  outputColor = vec4(mix(ascii, inputColor.rgb, texture2D(tMask, uv).r), 1.0);
+  if (uObjectGlow > 0.0) ascii = mix(ascii, vec3(1.0), uObjectGlow * halo(uv));
+  outputColor = vec4(ascii, 1.0);
 }`
 
 export class AsciiEffect extends Effect {
@@ -155,7 +167,6 @@ export class AsciiEffect extends Effect {
   private readonly quad: Mesh
   private readonly quadScene = new Scene()
   private readonly quadCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
-  private readonly emptyMask: DataTexture
   private readonly size = new Vector2(1, 1)
   private atlasKey = ""
 
@@ -164,8 +175,6 @@ export class AsciiEffect extends Effect {
     private readonly labCamera: PerspectiveCamera,
     private readonly pixelRatio: () => number
   ) {
-    const emptyMask = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
-    emptyMask.needsUpdate = true
     const cells = new WebGLRenderTarget(1, 1, {
       type: HalfFloatType,
       minFilter: NearestFilter,
@@ -177,7 +186,6 @@ export class AsciiEffect extends Effect {
       uniforms: new Map<string, Uniform>([
         ["tCells", new Uniform(cells.texture)],
         ["tGlyphs", new Uniform(null)],
-        ["tMask", new Uniform(emptyMask)],
         ["uCell", new Uniform(new Vector2(6, 10))],
         ["uGrid", new Uniform(new Vector2(1, 1))],
         ["uRampLength", new Uniform(1)],
@@ -190,12 +198,13 @@ export class AsciiEffect extends Effect {
         ["uGlyphBrightness", new Uniform(0)],
         ["uFill", new Uniform(0)],
         ["uEdgeBoost", new Uniform(1)],
+        ["uObjectGlow", new Uniform(0)],
+        ["uPixelRatio", new Uniform(1)],
         ["tScene", new Uniform(scene.texture)],
         ["uBypass", new Uniform(false)]
       ])
     })
     this.cells = cells
-    this.emptyMask = emptyMask
     this.cellMaterial = new ShaderMaterial({
       vertexShader:
         "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
@@ -217,11 +226,6 @@ export class AsciiEffect extends Effect {
     this.quad = new Mesh(new PlaneGeometry(2, 2), this.cellMaterial)
     this.quad.frustumCulled = false
     this.quadScene.add(this.quad)
-  }
-
-  /** Drives per-pixel passthrough of unfiltered objects. Null restores the empty mask. */
-  set mask(texture: Texture | null) {
-    this.uniforms.get("tMask")!.value = texture ?? this.emptyMask
   }
 
   /** Shows the scene itself instead of characters. */
@@ -258,6 +262,8 @@ export class AsciiEffect extends Effect {
     u.get("uGlyphBrightness")!.value = params.glyphBrightness
     u.get("uFill")!.value = params.fill
     u.get("uEdgeBoost")!.value = params.edgeBoost
+    u.get("uObjectGlow")!.value = params.objectGlow
+    u.get("uPixelRatio")!.value = this.pixelRatio()
     const c = this.cellMaterial.uniforms
     c.uEdges.value = params.edges
     c.uDepthEdge.value = params.depthEdge
@@ -306,7 +312,6 @@ export class AsciiEffect extends Effect {
 
   override dispose() {
     ;(this.uniforms.get("tGlyphs")!.value as Texture | null)?.dispose()
-    this.emptyMask.dispose()
     this.cells.dispose()
     this.cellMaterial.dispose()
     this.quad.geometry.dispose()

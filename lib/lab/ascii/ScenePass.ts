@@ -14,8 +14,7 @@ import {
 
 /**
  * Renders the scene into its own reduced-resolution target. The ASCII effect only
- * needs a few samples per character cell, and the composer's full-resolution buffer
- * stays free for objects that will later be drawn unfiltered.
+ * needs a few samples per character cell.
  */
 export class ScenePass extends Pass {
   readonly target: WebGLRenderTarget
