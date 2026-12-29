@@ -16,5 +16,6 @@
   "depthEdge": 0.06,
   "colorEdge": 0.4,
   "edgeBoost": 1.35,
+  "objectGlow": 1,
   "unlit": true
 }

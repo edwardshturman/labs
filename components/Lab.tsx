@@ -10,6 +10,7 @@ const BAR = 24
 export function Lab({ children }: { children: ReactNode }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const stick = useRef<HTMLDivElement>(null)
+  const tooltip = useRef<HTMLOutputElement>(null)
   const lab = useRef<{ enter(): void; leave(): void }>(null)
   const [walking, setWalking] = useState<Walking>(null)
   const [progress, setProgress] = useState(0)
@@ -24,6 +25,7 @@ export function Lab({ children }: { children: ReactNode }) {
         startLab(canvas.current!, {
           signal,
           stick: stick.current!,
+          tooltip: tooltip.current!,
           onWalk: setWalking,
           onProgress(fraction) {
             if (!signal.aborted) setProgress(fraction)
@@ -58,14 +60,18 @@ export function Lab({ children }: { children: ReactNode }) {
       data-state={state}
       data-walking={walking ?? undefined}
     >
-      <div
-        className={styles.view}
-        role="img"
-        aria-label="A 3D model of a computer science lab, drawn in ASCII characters"
-      >
-        <div className={styles.still}>{children}</div>
-        <canvas ref={canvas} className={styles.canvas} />
+      <div className={styles.view}>
+        <div className={styles.still} aria-hidden>
+          {children}
+        </div>
+        <canvas
+          ref={canvas}
+          className={styles.canvas}
+          role="img"
+          aria-label="A 3D model of a computer science lab, drawn in ASCII characters"
+        />
       </div>
+      <output ref={tooltip} className={styles.tooltip} />
       {state === "loading" && (
         <p
           className={`${styles.hint} ${styles.bar}`}

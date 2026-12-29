@@ -1,4 +1,4 @@
-import { ClearPass, EffectComposer, EffectPass } from "postprocessing"
+import { EffectComposer, EffectPass } from "postprocessing"
 import {
   AmbientLight,
   DirectionalLight,
@@ -15,6 +15,7 @@ import { defaultParams } from "./ascii/params"
 import { ScenePass } from "./ascii/ScenePass"
 import { loadCollider } from "./loadCollider"
 import { loadLab } from "./loadLab"
+import { createObjectInteractions } from "./objectInteractions"
 import { createVisitor, type Walking } from "./visitor"
 
 const MAX_PIXEL_RATIO = 1.5
@@ -23,6 +24,10 @@ interface Options {
   signal: AbortSignal
   /** The on-screen joystick. */
   stick: HTMLElement
+  /** Omitted by the offline frame exporter. */
+  tooltip?: HTMLElement
+  /** The offline exporter also takes a screenshot for the share image. */
+  stillExport?: boolean
   onProgress(fraction: number): void
   onWalk(walking: Walking): void
   /** The browser can take the GPU away from a running page, and give it back later. */
@@ -35,10 +40,19 @@ interface Options {
  */
 export async function startLab(
   canvas: HTMLCanvasElement,
-  { signal, stick, onProgress, onWalk, onInterrupt }: Options
+  {
+    signal,
+    stick,
+    tooltip,
+    stillExport,
+    onProgress,
+    onWalk,
+    onInterrupt
+  }: Options
 ) {
   signal.throwIfAborted()
   const params = defaultParams()
+  if (stillExport) params.objectGlow = 0
   const mobile = matchMedia("(pointer: coarse)")
 
   // throws without WebGL2, before anything large is downloaded
@@ -49,8 +63,12 @@ export async function startLab(
     stencil: false,
     powerPreference: "high-performance"
   })
+  renderer.setClearAlpha(0) // empty pixels are outside the glow mask
+  const playlistUrl = stillExport
+    ? undefined
+    : process.env.NEXT_PUBLIC_SPOTIFY_PLAYLIST_URL?.trim()
   const [lab, collider] = await Promise.all([
-    loadLab("/models/lab.glb", onProgress),
+    loadLab("/models/lab.glb", onProgress, playlistUrl),
     loadCollider("/models/lab-collision.glb")
   ]).catch((error) => {
     renderer.dispose()
@@ -70,15 +88,20 @@ export async function startLab(
   scene.add(sun)
 
   const camera = new PerspectiveCamera(68, 1, 0.05, 40)
-  const visitor = createVisitor(camera, collider, { canvas, stick, onWalk })
+  const objects =
+    tooltip && createObjectInteractions(lab, camera, canvas, tooltip, signal)
+  const visitor = createVisitor(camera, collider, {
+    canvas,
+    stick,
+    onWalk,
+    onObjectClick: objects?.activate
+  })
 
   const composer = new EffectComposer(renderer, {
     frameBufferType: HalfFloatType
   })
   const scenePass = new ScenePass(scene, camera)
   const ascii = new AsciiEffect(scenePass.target, camera, pixelRatio)
-  // ClearPass leaves the full-resolution buffer empty; unfiltered objects will be drawn into it later.
-  composer.addPass(new ClearPass())
   composer.addPass(scenePass)
   composer.addPass(new EffectPass(camera, ascii))
 
@@ -103,6 +126,7 @@ export async function startLab(
     visitor.update(delta)
     lab.fadeHallway(visitor.at)
     composer.render(delta)
+    objects?.update(visitor.walking)
   }
   draw(0)
   let last = performance.now()
@@ -160,10 +184,13 @@ export async function startLab(
             0
           )
           lab.fadeHallway(layout.spawn)
-          composer.render(0)
-          const still = captureStill(renderer, ascii, params)
-          resize()
-          return still
+          try {
+            composer.render(0)
+            // The exported cells include every object, before the final glow pass.
+            return captureStill(renderer, ascii, params)
+          } finally {
+            resize()
+          }
         }
       })
   }

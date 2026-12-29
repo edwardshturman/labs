@@ -14,18 +14,24 @@ use <kbd>WASD</kbd> and mouse to look around on desktop. on touchscreens, steer 
 
 devices with reduced motion enabled have breathing & head bob disabled.
 
+### interactive objects
+
+hover over a glowing object or center it in your view while walking to see its action. click or tap either speaker to open the spotify playlist in a new tab.
+
 ## roadmap
 
 - higher-quality scans
-- interactive objects, e.g.
-  - clicking the whiteboard opens up a collaborative shopping list
-  - clicking the speakers opens up the spotify playlist
-- auth gated to usfca students
+- more interactive objects:
+  - clicking the guitar plays a tune
+  - clicking the whiteboard opens up a collaborative shopping list / drawing board
+  - clicking the printer opens a sign in with google for usfca students, unlocking features & easter eggs
 - rescan workflow + automatically realign the layout, repairs, and interactive objects
 
 ## running locally
 
 use node 24 & bun (tested on 1.4.2). run `bun install --frozen-lockfile`, then `bun dev` to walk around and tune the camera & ascii filter. for production, run `bun run build && bun start`.
+
+to enable the speakers, set `NEXT_PUBLIC_SPOTIFY_PLAYLIST_URL` to the full spotify playlist url in `.env.local` or your deployment's build environment. next.js includes the url in the public client bundle at build time. leave it unset to keep the speakers inactive.
 
 ## a note on assets
 
@@ -72,3 +78,4 @@ config files you can tweak:
 - `config/layout.json` sets the spawn, facing direction, and barriers for the app & blender
 - `config/camera.json` sets eye height & pitch for the app and blender's spawn view
 - `config/ascii.json` controls the filter
+- `config/objects.json` sets which objects glow and what their tooltips say. tune the intensity with `objectGlow` in `config/ascii.json`

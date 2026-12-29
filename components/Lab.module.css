@@ -40,11 +40,9 @@
   transition: visibility 0s 0.8s;
 }
 
-.hint {
+.hint,
+.tooltip {
   position: absolute;
-  bottom: max(1.5rem, env(safe-area-inset-bottom));
-  left: 50%;
-  translate: -50%;
   margin: 0;
   padding: 0.5em 0.9em;
   border: 0;
@@ -52,6 +50,44 @@
   color: inherit;
   font: inherit;
   white-space: nowrap;
+}
+
+.tooltip {
+  top: 0;
+  left: 0;
+  width: max-content;
+  text-transform: lowercase;
+  pointer-events: none;
+  user-select: none;
+}
+
+.tooltip[data-soon] {
+  color: #a6abb8;
+}
+
+.tooltip::before {
+  content: "[ ";
+}
+
+.tooltip::after {
+  content: " ]";
+}
+
+.tooltip:empty,
+.lab:not([data-state="live"]) .tooltip {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .tooltip {
+    font-size: 14px;
+  }
+}
+
+.hint {
+  bottom: max(1.5rem, env(safe-area-inset-bottom));
+  left: 50%;
+  translate: -50%;
 }
 
 button.hint {

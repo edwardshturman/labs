@@ -60,6 +60,7 @@ async function render(browser: Browser, models: Record<string, Buffer>) {
     await startLab(canvas, {
       signal: new AbortController().signal,
       stick: document.createElement("div"),
+      stillExport: true,
       onWalk: noop,
       onProgress: noop,
       onInterrupt: noop

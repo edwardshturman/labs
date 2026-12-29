@@ -28,6 +28,7 @@ interface Controls {
   /** The on-screen joystick. */
   stick: HTMLElement
   onWalk(walking: Walking): void
+  onObjectClick?(event: MouseEvent, walking: Walking): boolean
 }
 
 /** Where the visitor stands and looks. Walks with the keyboard or two thumbs; at rest, breathes: a tiny move forward
@@ -35,7 +36,7 @@ interface Controls {
 export function createVisitor(
   camera: PerspectiveCamera,
   collider: Collider,
-  { canvas, stick, onWalk }: Controls
+  { canvas, stick, onWalk, onObjectClick }: Controls
 ) {
   const still = matchMedia("(prefers-reduced-motion: reduce)")
   const listeners = new AbortController()
@@ -92,10 +93,10 @@ export function createVisitor(
   canvas.addEventListener(
     "pointerdown",
     (e) => {
-      if (!e.isPrimary || walking) return
+      if (!e.isPrimary) return
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
       dragged = 0
-      canvas.setPointerCapture(e.pointerId)
+      if (!walking) canvas.setPointerCapture(e.pointerId)
     },
     { signal }
   )
@@ -106,25 +107,34 @@ export function createVisitor(
         const [dx, dy] = [e.movementX, e.movementY].map((v) =>
           MathUtils.clamp(v, -MAX_JUMP, MAX_JUMP)
         )
+        if (drag?.id === e.pointerId) dragged += Math.abs(dx) + Math.abs(dy)
         look(-dx * MOUSE, -dy * MOUSE)
       } else if (drag?.id === e.pointerId) {
         const [dx, dy] = [e.clientX - drag.x, e.clientY - drag.y]
-        const perPixel = MathUtils.degToRad(camera.fov) / canvas.clientHeight
         dragged += Math.abs(dx) + Math.abs(dy)
-        if (e.pointerType === "mouse") look(dx * perPixel, dy * perPixel)
-        else look(-dx * LOOK, -dy * LOOK)
         drag.x = e.clientX
         drag.y = e.clientY
+        if (walking) return // the touch controls already handled this drag
+        const perPixel = MathUtils.degToRad(camera.fov) / canvas.clientHeight
+        if (e.pointerType === "mouse") look(dx * perPixel, dy * perPixel)
+        else look(-dx * LOOK, -dy * LOOK)
       }
     },
     { signal }
   )
   for (const type of ["pointerup", "pointercancel"] as const)
-    canvas.addEventListener(type, () => (drag = null), { signal })
+    canvas.addEventListener(
+      type,
+      (event) => {
+        if (drag?.id === event.pointerId) drag = null
+      },
+      { signal }
+    )
   canvas.addEventListener(
     "click",
-    () => {
-      if (!walking && dragged < 6) enter()
+    (event) => {
+      if (dragged >= 6 || onObjectClick?.(event, walking)) return
+      if (!walking) enter()
     },
     { signal }
   )
@@ -153,6 +163,9 @@ export function createVisitor(
   return {
     enter,
     leave,
+    get walking() {
+      return walking
+    },
     at,
     get headingDeg() {
       return Math.round(

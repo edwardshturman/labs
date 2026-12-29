@@ -10,6 +10,10 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js"
 import cameraConfig from "@/config/camera.json"
 import layout from "@/config/layout.json"
+import objects from "@/config/objects.json"
+
+const objectSettings = new Map(Object.entries(objects))
+type ObjectSettings = { label: string; href?: string }
 
 // The hallway is a ragged backdrop: fade it to black behind the door, which the ASCII pass draws as blank cells.
 // How far you can see into it depends on how close you are to the door.
@@ -19,11 +23,14 @@ const door = layout.barriers
 const FADE_START = 0.1 // metres behind the door
 const fadeEnd = { value: door.z + cameraConfig.hallway.farReach }
 
-function fadePastDoor<T extends MeshBasicMaterial | MeshLambertMaterial>(
-  material: T
+// The lab is opaque, so scene alpha can mark the visible surfaces that glow.
+function labMaterial<T extends MeshBasicMaterial | MeshLambertMaterial>(
+  material: T,
+  glow: boolean
 ): T {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uFadeEnd = fadeEnd
+    shader.uniforms.uGlowMask = { value: glow ? 1 : 0 }
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying float vLabZ;")
       .replace(
@@ -33,22 +40,22 @@ function fadePastDoor<T extends MeshBasicMaterial | MeshLambertMaterial>(
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
-        "#include <common>\nvarying float vLabZ;\nuniform float uFadeEnd;"
+        "#include <common>\nvarying float vLabZ;\nuniform float uFadeEnd;\nuniform float uGlowMask;"
       )
       .replace(
         "#include <opaque_fragment>",
-        `#include <opaque_fragment>\ngl_FragColor.rgb *= 1.0 - smoothstep(${(door.z + FADE_START).toFixed(3)}, uFadeEnd, vLabZ);`
+        `#include <opaque_fragment>
+         gl_FragColor.rgb *= 1.0 - smoothstep(${(door.z + FADE_START).toFixed(3)}, uFadeEnd, vLabZ);
+         gl_FragColor.a = uGlowMask;`
       )
   }
   return material
 }
 
-/** Interactive objects are on this layer as well as the default one, ready for the mask pass. */
-export const INTERACTIVE_LAYER = 1
-
 export interface Lab {
   root: Object3D
   interactiveObjects: Map<string, Object3D>
+  glowingObjects: Map<Object3D, ObjectSettings>
   setUnlit(unlit: boolean): void
   /** Call every frame with where the visitor stands. */
   fadeHallway(from: { x: number; z: number }): void
@@ -57,7 +64,8 @@ export interface Lab {
 
 export async function loadLab(
   url: string,
-  onProgress: (fraction: number) => void
+  onProgress: (fraction: number) => void,
+  playlistUrl?: string
 ): Promise<Lab> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   const { scene: root } = await loader.loadAsync(url, (e) => {
@@ -66,6 +74,7 @@ export async function loadLab(
   })
 
   const interactiveObjects = new Map<string, Object3D>()
+  const glowingObjects = new Map<Object3D, ObjectSettings>()
   const surfaces: {
     mesh: Mesh
     unlit: MeshBasicMaterial
@@ -73,16 +82,23 @@ export async function loadLab(
   }[] = []
   root.traverse((node) => {
     if (node.userData.interactive) {
-      interactiveObjects.set(node.userData.objectId, node)
-      node.traverse((child) => child.layers.enable(INTERACTIVE_LAYER))
+      const id = node.userData.objectId
+      interactiveObjects.set(id, node)
+      const settings = objectSettings.get(id)
+      const href = settings?.action === "spotify" ? playlistUrl : undefined
+      if (settings?.glow && (!settings.action || href)) {
+        const target = { label: settings.label, href }
+        node.traverse((child) => glowingObjects.set(child, target))
+      }
     }
     if (node instanceof Mesh) {
       // the scan has the room's own lighting baked into its texture
       const source = node.material as MeshStandardMaterial
       // (modeled objects carry theirs as vertex colors)
       const { map, color, side, vertexColors } = source
-      const unlit = fadePastDoor(
-        new MeshBasicMaterial({ map, color, side, vertexColors })
+      const unlit = labMaterial(
+        new MeshBasicMaterial({ map, color, side, vertexColors }),
+        glowingObjects.has(node)
       )
       node.material = unlit
       surfaces.push({ mesh: node, unlit, lit: null })
@@ -93,14 +109,16 @@ export async function loadLab(
   return {
     root,
     interactiveObjects,
+    glowingObjects,
     setUnlit(unlit) {
       for (const s of surfaces) {
         if (!unlit && !s.lit) {
           if (!s.mesh.geometry.attributes.normal)
             s.mesh.geometry.computeVertexNormals()
           const { map, color, side, vertexColors } = s.unlit
-          s.lit = fadePastDoor(
-            new MeshLambertMaterial({ map, color, side, vertexColors })
+          s.lit = labMaterial(
+            new MeshLambertMaterial({ map, color, side, vertexColors }),
+            glowingObjects.has(s.mesh)
           )
         }
         s.mesh.material = unlit ? s.unlit : s.lit!
