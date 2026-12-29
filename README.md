@@ -16,9 +16,9 @@ devices with reduced motion enabled have breathing & head bob disabled.
 
 ### interactive objects
 
-hover over a glowing object or center it in your view while walking to see its action. click, tap, or press space or enter on either speaker to open the spotify playlist in a new tab.
+hover over or look at a glowing object to see its action. you can click, tap, or press <kbd>Space</kbd> or <kbd>Enter</kbd> on an object to interact with it in the way its tooltip suggests.
 
-turn left from the entrance and look for `[ tap one card ]` on the printer. click, tap, or press space or enter to sign in with google in the same tab. you'll return to the labs. the printer stops glowing when you're signed in with an allowed account.
+interacting with the printer will ask you to sign in with google, after which you'll return to the labs. depending on what account you sign in with, this may unlock certain features & easter eggs :)
 
 ## roadmap
 
@@ -36,19 +36,19 @@ to enable the speakers, set `NEXT_PUBLIC_SPOTIFY_PLAYLIST_URL` to the full spoti
 
 ### google sign-in
 
-create a google oauth web client. register `http://localhost:3000/api/auth/callback/google` and the same path on your production https origin as authorized redirect uris. set these server-only variables in `.env.local` and in your deployment environment.
+to enable the printer:
+
+create a google oauth web client. register `http://localhost:3000/api/auth/callback/google` and the same path on your production https origin as authorized redirect uris. set these server-only variables in `.env.local` and in your deployment environment:
 
 ```dotenv
 NEXTAUTH_URL=http://localhost:3000
 NEXTAUTH_SECRET=
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
-AUTH_ALLOWED_EMAILS=alice@example.com,bob@example.com
+AUTH_ALLOWED_EMAILS=example1@usfca.edu,example2@usfca.edu
 ```
 
-use the site's origin for `NEXTAUTH_URL`. generate a separate `NEXTAUTH_SECRET` for each environment with `openssl rand -base64 32`. keep all five variables private to the server, without a `NEXT_PUBLIC_` prefix.
-
-the room is public. sign-in stays off without both google credentials, a session secret and a nonempty list. nextauth checks the verified google email against exact, case-insensitive addresses and stores the address and given name in an encrypted http-only session cookie. the given name is used for a brief welcome after sign-in. no database is needed. restart or redeploy after editing the list. existing sessions are checked against the current list on each read.
+use the site's origin for `NEXTAUTH_URL`. generate a separate `NEXTAUTH_SECRET` for each environment with `openssl rand -base64 32`. keep all five variables private to the server, without a `NEXT_PUBLIC_` prefix. no database needed.
 
 use `await getLabVisitor()` from `@/auth` inside any future protected server action or route handler, and refuse access when it returns `null`. the printer's glow is only a visual cue.
 
@@ -98,4 +98,3 @@ config files you can tweak:
 - `config/camera.json` sets eye height & pitch for the app and blender's spawn view
 - `config/ascii.json` controls the filter
 - `config/objects.json` sets which objects glow and what their tooltips say. tune the intensity with `objectGlow` in `config/ascii.json`
-- `separate_printer` in `scripts/assemble.py` selects the printer from the original room scan. check its bounds after a rescan.
