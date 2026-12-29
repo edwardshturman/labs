@@ -1,16 +1,19 @@
 import { Suspense } from "react"
 import { getLabVisitor, signInEnabled } from "@/auth"
 import { Lab } from "@/components/Lab"
+import { LoadingBar } from "@/components/LoadingBar"
 import { Still } from "@/components/Still"
 import styles from "@/components/Lab.module.css"
+import { startModelRequests } from "@/lib/lab/fetchModel"
 
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
     <main className={styles.lab}>
+      <script dangerouslySetInnerHTML={{ __html: startModelRequests }} />
       <div className={`${styles.view} ${styles.still}`} aria-hidden>
         <Still />
       </div>
-      <Suspense>
+      <Suspense fallback={<LoadingBar />}>
         <LabWithSession searchParams={searchParams} />
       </Suspense>
     </main>

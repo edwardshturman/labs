@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import type { Walking } from "@/lib/lab/visitor"
 import styles from "./Lab.module.css"
-
-const BAR = 24
+import { LoadingBar } from "./LoadingBar"
 
 export function Lab({
   showSignIn,
@@ -81,7 +80,6 @@ export function Lab({
     }
   }, [showSignIn])
 
-  const filled = Math.round(progress * BAR)
   return (
     <div
       className={styles.live}
@@ -105,17 +103,7 @@ export function Lab({
           {notice}
         </p>
       )}
-      {state === "loading" && (
-        <p
-          className={`${styles.hint} ${styles.bar}`}
-          role="progressbar"
-          aria-label="Loading the lab"
-          aria-valuenow={Math.round(progress * 100)}
-        >
-          [{"#".repeat(filled)}
-          {".".repeat(BAR - filled)}]
-        </p>
-      )}
+      {state === "loading" && <LoadingBar progress={progress} />}
       <div ref={stick} className={styles.stick} aria-hidden>
         <span className={styles.knob}>@</span>
       </div>

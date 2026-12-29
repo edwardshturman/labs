@@ -13,6 +13,7 @@ import layout from "@/config/layout.json"
 import { AsciiEffect } from "./ascii/AsciiEffect"
 import { defaultParams } from "./ascii/params"
 import { ScenePass } from "./ascii/ScenePass"
+import { COLLISION_MODEL, LAB_MODEL } from "./fetchModel"
 import { loadCollider } from "./loadCollider"
 import { loadLab } from "./loadLab"
 import { createObjectInteractions } from "./objectInteractions"
@@ -57,7 +58,7 @@ export async function startLab(
   if (stillExport) params.objectGlow = 0
   const mobile = matchMedia("(pointer: coarse)")
 
-  // throws without WebGL2, before anything large is downloaded
+  // throws without WebGL2
   const renderer = new WebGLRenderer({
     canvas,
     antialias: false,
@@ -70,13 +71,13 @@ export async function startLab(
     ? undefined
     : process.env.NEXT_PUBLIC_SPOTIFY_PLAYLIST_URL?.trim()
   const [lab, collider] = await Promise.all([
-    loadLab("/models/lab.glb", onProgress, {
+    loadLab(LAB_MODEL, onProgress, {
       spotify: playlistUrl
         ? () => window.open(playlistUrl, "_blank", "noopener,noreferrer")
         : undefined,
       signIn: onSignIn
     }),
-    loadCollider("/models/lab-collision.glb")
+    loadCollider(COLLISION_MODEL)
   ]).catch((error) => {
     renderer.dispose()
     throw error
