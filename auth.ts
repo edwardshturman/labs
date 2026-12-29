@@ -41,13 +41,14 @@ const options = {
   session: { strategy: "jwt" },
   callbacks: {
     signIn({ account, profile }) {
-      return (
+      const allowed =
         account?.provider === "google" &&
         !!profile &&
         "email_verified" in profile &&
         profile.email_verified === true &&
         isAllowed(profile.email)
-      )
+      // Turn others away without an error. They return signed out, to a printer that still glows.
+      return allowed || "/"
     },
     jwt({ token }) {
       // The encrypted cookie keeps only the verified address and given name.

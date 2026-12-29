@@ -31,11 +31,6 @@ async function LabWithSession({
     notice = visitor.firstName
       ? `[ welcome ${visitor.firstName.toLowerCase()} ]`
       : "[ welcome ]"
-  else if (showSignIn && error)
-    // NextAuth's code for an account that isn't verified and allowlisted.
-    notice =
-      error === "AccessDenied"
-        ? "sign-in failed. try another google account"
-        : "sign-in failed"
+  else if (showSignIn && error) notice = "sign-in failed"
   return <Lab showSignIn={showSignIn} initialNotice={notice} />
 }
