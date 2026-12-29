@@ -32,8 +32,13 @@ const options = {
                 prompt: "select_account"
               }
             },
-            profile({ sub, email, given_name }) {
-              return { id: sub, email, name: given_name?.trim() || null }
+            profile({ sub, email, given_name, picture }) {
+              return {
+                id: sub,
+                email,
+                name: given_name?.trim() || null,
+                image: picture
+              }
             }
           })
         ]
@@ -51,8 +56,8 @@ const options = {
       return allowed || "/"
     },
     jwt({ token }) {
-      // The encrypted cookie keeps only the verified address and given name.
-      return { email: token.email, name: token.name }
+      // The encrypted cookie keeps only the verified address, given name and picture URL.
+      return { email: token.email, name: token.name, picture: token.picture }
     },
     session({ session }) {
       // NextAuth would add the name and address here. The browser doesn't need them.
@@ -82,7 +87,9 @@ export async function getLabVisitor() {
     callbacks: {
       ...options.callbacks,
       session({ token }) {
-        return isAllowed(token.email) ? { firstName: token.name } : null
+        return isAllowed(token.email)
+          ? { firstName: token.name, avatar: token.picture }
+          : null
       }
     }
   })

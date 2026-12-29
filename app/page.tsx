@@ -26,11 +26,12 @@ async function LabWithSession({
     searchParams
   ])
   const showSignIn = signInEnabled && !visitor
-  let notice: string | null = null
-  if (visitor && welcome === "1")
-    notice = visitor.firstName
-      ? `[ welcome ${visitor.firstName.toLowerCase()} ]`
-      : "[ welcome ]"
-  else if (showSignIn && error) notice = "sign-in failed"
-  return <Lab showSignIn={showSignIn} initialNotice={notice} />
+  return (
+    <Lab
+      showSignIn={showSignIn}
+      signInFailed={showSignIn && !!error}
+      signedIn={visitor}
+      justSignedIn={!!visitor && welcome === "1"}
+    />
+  )
 }

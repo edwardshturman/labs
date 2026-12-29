@@ -16,6 +16,11 @@ import { ScenePass } from "./ascii/ScenePass"
 import { loadCollider } from "./loadCollider"
 import { loadLab } from "./loadLab"
 import { createObjectInteractions } from "./objectInteractions"
+import {
+  AT_PRINTER,
+  createPrinterScreen,
+  type SignedInVisitor
+} from "./printerScreen"
 import { createVisitor, type Walking } from "./visitor"
 
 const MAX_PIXEL_RATIO = 1.5
@@ -27,6 +32,10 @@ interface Options {
   /** Omitted by the offline frame exporter. */
   tooltip?: HTMLElement
   onSignIn?(): void
+  /** Shown on the printer's screen. */
+  signedIn?: SignedInVisitor
+  /** Start at the printer, as its screen turns on. */
+  justSignedIn?: boolean
   /** The offline exporter also takes a screenshot for the share image. */
   stillExport?: boolean
   onProgress(fraction: number): void
@@ -46,6 +55,8 @@ export async function startLab(
     stick,
     tooltip,
     onSignIn,
+    signedIn,
+    justSignedIn = false,
     stillExport,
     onProgress,
     onWalk,
@@ -101,7 +112,8 @@ export async function startLab(
     canvas,
     stick,
     onWalk,
-    onObjectClick: objects?.activate
+    onObjectClick: objects?.activate,
+    start: justSignedIn ? AT_PRINTER : undefined
   })
 
   const composer = new EffectComposer(renderer, {
@@ -111,6 +123,12 @@ export async function startLab(
   const ascii = new AsciiEffect(scenePass.target, camera, pixelRatio)
   composer.addPass(scenePass)
   composer.addPass(new EffectPass(camera, ascii))
+
+  const screen =
+    signedIn &&
+    createPrinterScreen(signedIn, camera, scenePass.target.depthTexture, {
+      turnOn: justSignedIn
+    })
 
   const applyParams = () => {
     lab.setUnlit(params.unlit)
@@ -133,6 +151,7 @@ export async function startLab(
     visitor.update(delta)
     lab.fadeHallway(visitor.at)
     composer.render(delta)
+    screen?.render(renderer, delta)
     objects?.update(visitor.walking)
   }
   draw(0)
@@ -211,6 +230,7 @@ export async function startLab(
       observer.disconnect()
       visitor.dispose()
       composer.dispose()
+      screen?.dispose()
       lab.dispose()
       renderer.dispose()
     }

@@ -1,16 +1,21 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import type { SignedInVisitor } from "@/lib/lab/printerScreen"
 import type { Walking } from "@/lib/lab/visitor"
 import styles from "./Lab.module.css"
 import { LoadingBar } from "./LoadingBar"
 
 export function Lab({
   showSignIn,
-  initialNotice
+  signInFailed,
+  signedIn,
+  justSignedIn
 }: {
   showSignIn: boolean
-  initialNotice: string | null
+  signInFailed: boolean
+  signedIn: SignedInVisitor | null
+  justSignedIn: boolean
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const stick = useRef<HTMLDivElement>(null)
@@ -19,12 +24,12 @@ export function Lab({
   const [walking, setWalking] = useState<Walking>(null)
   const [progress, setProgress] = useState(0)
   const [state, setState] = useState<"loading" | "live" | "still">("loading")
-  const [notice, setNotice] = useState(initialNotice)
+  const [failed, setFailed] = useState(signInFailed)
 
-  // Drop the sign-in result from the URL so a refresh doesn't repeat the notice.
+  // Drop the sign-in result from the URL so a refresh doesn't repeat it.
   useEffect(() => {
-    if (initialNotice) window.history.replaceState(null, "", "/")
-  }, [initialNotice])
+    if (signInFailed || justSignedIn) window.history.replaceState(null, "", "/")
+  }, [signInFailed, justSignedIn])
 
   useEffect(() => {
     const abort = new AbortController()
@@ -35,13 +40,13 @@ export function Lab({
       if (signingIn) return
       signingIn = true
       lab.current?.leave()
-      setNotice(null)
+      setFailed(false)
       try {
         const { signIn } = await import("next-auth/react")
         if (signal.aborted) return
         await signIn("google", { callbackUrl: "/?welcome=1" })
       } catch {
-        setNotice("sign-in failed")
+        setFailed(true)
       } finally {
         signingIn = false
       }
@@ -53,6 +58,8 @@ export function Lab({
           stick: stick.current!,
           tooltip: tooltip.current!,
           onSignIn: showSignIn ? signInWithGoogle : undefined,
+          signedIn: signedIn ?? undefined,
+          justSignedIn,
           onWalk: setWalking,
           onProgress(fraction) {
             if (!signal.aborted) setProgress(fraction)
@@ -78,7 +85,7 @@ export function Lab({
       abort.abort()
       stop?.()
     }
-  }, [showSignIn])
+  }, [showSignIn, signedIn, justSignedIn])
 
   return (
     <div
@@ -91,16 +98,16 @@ export function Lab({
           ref={canvas}
           className={styles.canvas}
           role="img"
-          aria-label="A 3D model of a computer science lab, drawn in ASCII characters"
+          aria-label={`A 3D model of a computer science lab, drawn in ASCII characters${signedIn ? `. The printer's screen shows you signed in${signedIn.firstName ? ` as ${signedIn.firstName}` : ""}` : ""}`}
         />
       </div>
       <output ref={tooltip} className={styles.tooltip} />
-      {notice && (
+      {failed && (
         <p
           className={`${styles.hint} ${styles.keys} ${styles.notice}`}
           role="status"
         >
-          {notice}
+          sign-in failed
         </p>
       )}
       {state === "loading" && <LoadingBar progress={progress} />}
