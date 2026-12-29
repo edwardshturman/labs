@@ -16,7 +16,7 @@ devices with reduced motion enabled have breathing & head bob disabled.
 
 ### interactive objects
 
-hover over a glowing object or center it in your view while walking to see its action. click or tap either speaker to open the spotify playlist in a new tab.
+hover over a glowing object or center it in your view while walking to see its action. click, tap, or press space or enter on either speaker to open the spotify playlist in a new tab.
 
 ## roadmap
 
