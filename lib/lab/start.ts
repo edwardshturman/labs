@@ -26,6 +26,7 @@ interface Options {
   stick: HTMLElement
   /** Omitted by the offline frame exporter. */
   tooltip?: HTMLElement
+  onSignIn?(): void
   /** The offline exporter also takes a screenshot for the share image. */
   stillExport?: boolean
   onProgress(fraction: number): void
@@ -44,6 +45,7 @@ export async function startLab(
     signal,
     stick,
     tooltip,
+    onSignIn,
     stillExport,
     onProgress,
     onWalk,
@@ -68,7 +70,12 @@ export async function startLab(
     ? undefined
     : process.env.NEXT_PUBLIC_SPOTIFY_PLAYLIST_URL?.trim()
   const [lab, collider] = await Promise.all([
-    loadLab("/models/lab.glb", onProgress, playlistUrl),
+    loadLab("/models/lab.glb", onProgress, {
+      spotify: playlistUrl
+        ? () => window.open(playlistUrl, "_blank", "noopener,noreferrer")
+        : undefined,
+      signIn: onSignIn
+    }),
     loadCollider("/models/lab-collision.glb")
   ]).catch((error) => {
     renderer.dispose()

@@ -1,13 +1,20 @@
 "use client"
 
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { Walking } from "@/lib/lab/visitor"
 import styles from "./Lab.module.css"
 
 const BAR = 24
 
-/** The live lab. `children` is a still of it, shown while it loads and whenever it cannot run. */
-export function Lab({ children }: { children: ReactNode }) {
+export function Lab({
+  showSignIn,
+  signInFailed,
+  greeting
+}: {
+  showSignIn: boolean
+  signInFailed: boolean
+  greeting: string | null
+}) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const stick = useRef<HTMLDivElement>(null)
   const tooltip = useRef<HTMLOutputElement>(null)
@@ -15,17 +22,43 @@ export function Lab({ children }: { children: ReactNode }) {
   const [walking, setWalking] = useState<Walking>(null)
   const [progress, setProgress] = useState(0)
   const [state, setState] = useState<"loading" | "live" | "still">("loading")
+  const [failed, setFailed] = useState(signInFailed)
+  const notice =
+    failed && showSignIn
+      ? "sign-in failed. try another google account"
+      : greeting
+
+  useEffect(() => {
+    if (greeting) window.history.replaceState(null, "", "/")
+  }, [greeting])
 
   useEffect(() => {
     const abort = new AbortController()
     const { signal } = abort
     let stop: (() => void) | undefined
+    let signingIn = false
+    async function signInWithGoogle() {
+      if (signingIn) return
+      signingIn = true
+      lab.current?.leave()
+      setFailed(false)
+      try {
+        const { signIn } = await import("next-auth/react")
+        if (signal.aborted) return
+        await signIn("google", { callbackUrl: "/?welcome=1" })
+      } catch {
+        setFailed(true)
+      } finally {
+        signingIn = false
+      }
+    }
     import("@/lib/lab/start")
       .then(({ startLab }) =>
         startLab(canvas.current!, {
           signal,
           stick: stick.current!,
           tooltip: tooltip.current!,
+          onSignIn: showSignIn ? signInWithGoogle : undefined,
           onWalk: setWalking,
           onProgress(fraction) {
             if (!signal.aborted) setProgress(fraction)
@@ -51,19 +84,16 @@ export function Lab({ children }: { children: ReactNode }) {
       abort.abort()
       stop?.()
     }
-  }, [])
+  }, [showSignIn])
 
   const filled = Math.round(progress * BAR)
   return (
-    <main
-      className={styles.lab}
+    <div
+      className={styles.live}
       data-state={state}
       data-walking={walking ?? undefined}
     >
       <div className={styles.view}>
-        <div className={styles.still} aria-hidden>
-          {children}
-        </div>
         <canvas
           ref={canvas}
           className={styles.canvas}
@@ -72,6 +102,14 @@ export function Lab({ children }: { children: ReactNode }) {
         />
       </div>
       <output ref={tooltip} className={styles.tooltip} />
+      {notice && (
+        <p
+          className={`${styles.hint} ${styles.keys} ${styles.notice}`}
+          role="status"
+        >
+          {notice}
+        </p>
+      )}
       {state === "loading" && (
         <p
           className={`${styles.hint} ${styles.bar}`}
@@ -110,6 +148,6 @@ export function Lab({ children }: { children: ReactNode }) {
           </button>
         </>
       )}
-    </main>
+    </div>
   )
 }

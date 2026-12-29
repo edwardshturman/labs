@@ -1,6 +1,11 @@
 {
   "od11-a": { "label": "spotify playlist", "action": "spotify", "glow": true },
   "od11-b": { "label": "spotify playlist", "action": "spotify", "glow": true },
+  "printer": {
+    "label": "tap one card",
+    "action": "signIn",
+    "glow": true
+  },
   "guitar": { "label": "play a tune", "action": "", "glow": false },
   "whiteboard": { "label": "shopping list", "action": "", "glow": false }
 }

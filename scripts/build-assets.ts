@@ -49,7 +49,7 @@ const nodeSummary = (doc: Document) =>
     .map((n) => `${n.getName()} ${JSON.stringify(n.getExtras())}`)
     .sort()
 
-/** Texture names used by interactive objects; everything else belongs to the room. */
+/** Stand-in textures only. Objects separated from the scan share the room atlas. */
 function objectTextures(doc: Document) {
   const names = new Set<string>()
   for (const node of doc.getRoot().listNodes()) {
@@ -60,6 +60,14 @@ function objectTextures(doc: Document) {
         if (tex) names.add(tex.getName())
       }
     })
+  }
+  const room = doc
+    .getRoot()
+    .listNodes()
+    .find((node) => node.getName() === "room")
+  for (const prim of room?.getMesh()?.listPrimitives() ?? []) {
+    const tex = prim.getMaterial()?.getBaseColorTexture()
+    if (tex) names.delete(tex.getName())
   }
   return names
 }
