@@ -13,7 +13,7 @@ import layout from "@/config/layout.json"
 import objects from "@/config/objects.json"
 
 const objectSettings = new Map(Object.entries(objects))
-type ObjectSettings = { label: string; href?: string }
+type ObjectSettings = { label: string; activate?: () => void }
 
 // The hallway is a ragged backdrop: fade it to black behind the door, which the ASCII pass draws as blank cells.
 // How far you can see into it depends on how close you are to the door.
@@ -65,7 +65,7 @@ export interface Lab {
 export async function loadLab(
   url: string,
   onProgress: (fraction: number) => void,
-  playlistUrl?: string
+  actions: Record<string, (() => void) | undefined>
 ): Promise<Lab> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   const { scene: root } = await loader.loadAsync(url, (e) => {
@@ -85,9 +85,9 @@ export async function loadLab(
       const id = node.userData.objectId
       interactiveObjects.set(id, node)
       const settings = objectSettings.get(id)
-      const href = settings?.action === "spotify" ? playlistUrl : undefined
-      if (settings?.glow && (!settings.action || href)) {
-        const target = { label: settings.label, href }
+      const activate = settings && actions[settings.action]
+      if (settings?.glow && (!settings.action || activate)) {
+        const target = { label: settings.label, activate }
         node.traverse((child) => glowingObjects.set(child, target))
       }
     }

@@ -1,13 +1,37 @@
 "use client"
 
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState } from "react"
+import type { SignedInVisitor } from "@/lib/lab/printerScreen"
 import type { Walking } from "@/lib/lab/visitor"
 import styles from "./Lab.module.css"
+import { LoadingBar } from "./LoadingBar"
 
-const BAR = 24
+/** Signing in leaves the page. The tab remembers, to start back at the printer however it went. */
+const signingIn = {
+  get started() {
+    try {
+      return sessionStorage.getItem("signing-in") !== null
+    } catch {
+      return false // the browser blocks storage
+    }
+  },
+  set started(started) {
+    try {
+      if (started) sessionStorage.setItem("signing-in", "")
+      else sessionStorage.removeItem("signing-in")
+    } catch {}
+  }
+}
 
-/** The live lab. `children` is a still of it, shown while it loads and whenever it cannot run. */
-export function Lab({ children }: { children: ReactNode }) {
+export function Lab({
+  showSignIn,
+  signInFailed,
+  signedIn
+}: {
+  showSignIn: boolean
+  signInFailed: boolean
+  signedIn: SignedInVisitor | null
+}) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const stick = useRef<HTMLDivElement>(null)
   const tooltip = useRef<HTMLOutputElement>(null)
@@ -15,17 +39,44 @@ export function Lab({ children }: { children: ReactNode }) {
   const [walking, setWalking] = useState<Walking>(null)
   const [progress, setProgress] = useState(0)
   const [state, setState] = useState<"loading" | "live" | "still">("loading")
+  const [failed, setFailed] = useState(signInFailed)
+
+  // Drop the sign-in error from the URL so a refresh doesn't repeat it.
+  useEffect(() => {
+    if (signInFailed) window.history.replaceState(null, "", "/")
+  }, [signInFailed])
 
   useEffect(() => {
     const abort = new AbortController()
     const { signal } = abort
     let stop: (() => void) | undefined
+    let busy = false
+    async function signInWithGoogle() {
+      if (busy) return
+      busy = true
+      lab.current?.leave()
+      setFailed(false)
+      try {
+        const { signIn } = await import("next-auth/react")
+        if (signal.aborted) return
+        signingIn.started = true
+        await signIn("google")
+      } catch {
+        signingIn.started = false
+        setFailed(true)
+      } finally {
+        busy = false
+      }
+    }
     import("@/lib/lab/start")
       .then(({ startLab }) =>
         startLab(canvas.current!, {
           signal,
           stick: stick.current!,
           tooltip: tooltip.current!,
+          onSignIn: showSignIn ? signInWithGoogle : undefined,
+          signedIn: signedIn ?? undefined,
+          fromSignIn: signingIn.started,
           onWalk: setWalking,
           onProgress(fraction) {
             if (!signal.aborted) setProgress(fraction)
@@ -37,6 +88,7 @@ export function Lab({ children }: { children: ReactNode }) {
       )
       .then((started) => {
         if (signal.aborted) return started.stop()
+        signingIn.started = false
         stop = started.stop
         lab.current = started
         setState("live")
@@ -51,38 +103,32 @@ export function Lab({ children }: { children: ReactNode }) {
       abort.abort()
       stop?.()
     }
-  }, [])
+  }, [showSignIn, signedIn])
 
-  const filled = Math.round(progress * BAR)
   return (
-    <main
-      className={styles.lab}
+    <div
+      className={styles.live}
       data-state={state}
       data-walking={walking ?? undefined}
     >
       <div className={styles.view}>
-        <div className={styles.still} aria-hidden>
-          {children}
-        </div>
         <canvas
           ref={canvas}
           className={styles.canvas}
           role="img"
-          aria-label="A 3D model of a computer science lab, drawn in ASCII characters"
+          aria-label={`A 3D model of a computer science lab, drawn in ASCII characters${signedIn ? `. The printer's screen shows you signed in${signedIn.firstName ? ` as ${signedIn.firstName}` : ""}` : ""}`}
         />
       </div>
       <output ref={tooltip} className={styles.tooltip} />
-      {state === "loading" && (
+      {failed && (
         <p
-          className={`${styles.hint} ${styles.bar}`}
-          role="progressbar"
-          aria-label="Loading the lab"
-          aria-valuenow={Math.round(progress * 100)}
+          className={`${styles.hint} ${styles.keys} ${styles.notice}`}
+          role="status"
         >
-          [{"#".repeat(filled)}
-          {".".repeat(BAR - filled)}]
+          sign-in failed
         </p>
       )}
+      {state === "loading" && <LoadingBar progress={progress} />}
       <div ref={stick} className={styles.stick} aria-hidden>
         <span className={styles.knob}>@</span>
       </div>
@@ -110,6 +156,6 @@ export function Lab({ children }: { children: ReactNode }) {
           </button>
         </>
       )}
-    </main>
+    </div>
   )
 }

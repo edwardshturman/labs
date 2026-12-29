@@ -49,6 +49,23 @@ def decimate(obj, target):
     return len(obj.data.polygons)
 
 
+def separate_printer(room):
+    """Keep the printer's original scan and UVs, but give it its own interaction mesh."""
+    faces = sl.get_verts(room)[sl.get_tris(room)]
+    # Bounds in lab coordinates, short of the wall behind it and above the repaired floor.
+    inside = np.all((faces >= (-2.18, -0.02, 1.62)) & (faces <= (-1.47, 1.19, 2.46)), axis=(1, 2))
+    if not inside.any():
+        raise ValueError("Printer missing from the scan")
+    printer = room.copy()
+    printer.data = room.data.copy()
+    printer.name, printer.data.name = "objects/printer", "printer"
+    printer["objectId"], printer["interactive"] = "printer", True
+    bpy.context.collection.objects.link(printer)
+    sl.delete_tris(printer, ~inside)
+    sl.delete_tris(room, inside)
+    return printer
+
+
 def solid_copy(objects):
     """One welded mesh with no materials, for collision."""
     import bmesh
@@ -133,7 +150,8 @@ def main():
     export(os.path.join(SOURCE, "lab-collision.glb"), [solid])
     bpy.data.objects.remove(solid)
     print("room triangles:", decimate(room, args.triangles))
-    export(os.path.join(SOURCE, "lab.glb"), [room, *objects.values()])
+    printer = separate_printer(room)
+    export(os.path.join(SOURCE, "lab.glb"), [room, printer, *objects.values()])
 
     # ---- confirmation renders
     layout = json.load(open(os.path.join(ROOT, "config/layout.json")))
@@ -149,6 +167,10 @@ def main():
             e = t.nodes.new("ShaderNodeEmission")
             t.links.new(tex.outputs[0], e.inputs[0])
             t.links.new(e.outputs[0], next(x for x in t.nodes if x.type == "OUTPUT_MATERIAL").inputs[0])
+    # Only the scan material is used. Tint its copy without changing the rest of the room.
+    printer.data.materials.clear()
+    printer.data.materials.append(room.data.materials["scan"].copy())
+    highlight(printer, (0.95, 0.55, 0.1))
     for oid, o in objects.items():
         o.data = o.data.copy()
         o.data.materials[0] = o.data.materials[0].copy()

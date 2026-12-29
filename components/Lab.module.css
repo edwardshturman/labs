@@ -6,6 +6,11 @@
   touch-action: none;
 }
 
+.live {
+  position: absolute;
+  inset: 0;
+}
+
 /* Runs on behind Safari's controls where they cover the page; everything else stays inside the window.
    Must not be position: fixed, which Safari never draws there. */
 .view {
@@ -35,9 +40,14 @@
   transition: opacity 0.8s;
 }
 
-[data-state="live"] .still {
+.lab:has([data-state="live"]) .still {
   visibility: hidden;
   transition: visibility 0s 0.8s;
+}
+
+/* back from sign-in, the lab starts at the printer, not at the door as in the still; unless the still is all there is */
+:root[data-signing-in] .lab:not(:has([data-state="still"])) .still {
+  visibility: hidden;
 }
 
 .hint,
@@ -74,7 +84,7 @@
 }
 
 .tooltip:empty,
-.lab:not([data-state="live"]) .tooltip {
+.live:not([data-state="live"]) .tooltip {
   display: none;
 }
 
@@ -104,6 +114,16 @@ button.hint:focus-visible {
 .keys {
   pointer-events: none;
   animation: leave 0.6s 5s forwards;
+}
+
+.notice {
+  top: max(1.5rem, env(safe-area-inset-top));
+  bottom: auto;
+  width: max-content;
+  max-width: 80%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
 @keyframes leave {

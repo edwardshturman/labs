@@ -16,7 +16,9 @@ devices with reduced motion enabled have breathing & head bob disabled.
 
 ### interactive objects
 
-hover over a glowing object or center it in your view while walking to see its action. click, tap, or press space or enter on either speaker to open the spotify playlist in a new tab.
+hover over or look at a glowing object to see its action. you can click, tap, or press <kbd>Space</kbd> or <kbd>Enter</kbd> on an object to interact with it in the way its tooltip suggests.
+
+interacting with the printer will ask you to sign in with google, after which you'll return to the labs. depending on what account you sign in with, this may unlock certain features & easter eggs :)
 
 ## roadmap
 
@@ -24,7 +26,6 @@ hover over a glowing object or center it in your view while walking to see its a
 - more interactive objects:
   - clicking the guitar plays a tune
   - clicking the whiteboard opens up a collaborative shopping list / drawing board
-  - clicking the printer opens a sign in with google for usfca students, unlocking features & easter eggs
 - rescan workflow + automatically realign the layout, repairs, and interactive objects
 
 ## running locally
@@ -32,6 +33,24 @@ hover over a glowing object or center it in your view while walking to see its a
 use node 24 & bun (tested on 1.4.2). run `bun install --frozen-lockfile`, then `bun dev` to walk around and tune the camera & ascii filter. for production, run `bun run build && bun start`.
 
 to enable the speakers, set `NEXT_PUBLIC_SPOTIFY_PLAYLIST_URL` to the full spotify playlist url in `.env.local` or your deployment's build environment. next.js includes the url in the public client bundle at build time. leave it unset to keep the speakers inactive.
+
+### google sign-in
+
+to enable the printer:
+
+create a google oauth web client. register `http://localhost:3000/api/auth/callback/google` and the same path on your production https origin as authorized redirect uris. set these server-only variables in `.env.local` and in your deployment environment:
+
+```dotenv
+NEXTAUTH_URL=http://localhost:3000
+NEXTAUTH_SECRET=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+AUTH_ALLOWED_EMAILS=example1@usfca.edu,example2@usfca.edu
+```
+
+use the site's origin for `NEXTAUTH_URL`. generate a separate `NEXTAUTH_SECRET` for each environment with `openssl rand -base64 32`. keep all five variables private to the server, without a `NEXT_PUBLIC_` prefix. no database needed.
+
+use `await getLabVisitor()` from `@/auth` inside any future protected server action or route handler, and refuse access when it returns `null`. the printer's glow is only a visual cue.
 
 ## a note on assets
 

@@ -16,6 +16,11 @@ import { ScenePass } from "./ascii/ScenePass"
 import { loadCollider } from "./loadCollider"
 import { loadLab } from "./loadLab"
 import { createObjectInteractions } from "./objectInteractions"
+import {
+  AT_PRINTER,
+  createPrinterScreen,
+  type SignedInVisitor
+} from "./printerScreen"
 import { createVisitor, type Walking } from "./visitor"
 
 const MAX_PIXEL_RATIO = 1.5
@@ -26,6 +31,11 @@ interface Options {
   stick: HTMLElement
   /** Omitted by the offline frame exporter. */
   tooltip?: HTMLElement
+  onSignIn?(): void
+  /** Shown on the printer's screen. */
+  signedIn?: SignedInVisitor
+  /** Start at the printer. If its screen is on, watch it turn on. */
+  fromSignIn?: boolean
   /** The offline exporter also takes a screenshot for the share image. */
   stillExport?: boolean
   onProgress(fraction: number): void
@@ -44,6 +54,9 @@ export async function startLab(
     signal,
     stick,
     tooltip,
+    onSignIn,
+    signedIn,
+    fromSignIn = false,
     stillExport,
     onProgress,
     onWalk,
@@ -68,7 +81,12 @@ export async function startLab(
     ? undefined
     : process.env.NEXT_PUBLIC_SPOTIFY_PLAYLIST_URL?.trim()
   const [lab, collider] = await Promise.all([
-    loadLab("/models/lab.glb", onProgress, playlistUrl),
+    loadLab("/models/lab.glb", onProgress, {
+      spotify: playlistUrl
+        ? () => window.open(playlistUrl, "_blank", "noopener,noreferrer")
+        : undefined,
+      signIn: onSignIn
+    }),
     loadCollider("/models/lab-collision.glb")
   ]).catch((error) => {
     renderer.dispose()
@@ -94,7 +112,8 @@ export async function startLab(
     canvas,
     stick,
     onWalk,
-    onObjectClick: objects?.activate
+    onObjectClick: objects?.activate,
+    start: fromSignIn ? AT_PRINTER : undefined
   })
 
   const composer = new EffectComposer(renderer, {
@@ -104,6 +123,11 @@ export async function startLab(
   const ascii = new AsciiEffect(scenePass.target, camera, pixelRatio)
   composer.addPass(scenePass)
   composer.addPass(new EffectPass(camera, ascii))
+
+  const printer = lab.interactiveObjects.get("printer")
+  const screen =
+    printer && createPrinterScreen(printer, signedIn, { turnOn: fromSignIn })
+  if (screen) scene.add(screen.mesh)
 
   const applyParams = () => {
     lab.setUnlit(params.unlit)
@@ -125,6 +149,7 @@ export async function startLab(
   const draw = (delta: number) => {
     visitor.update(delta)
     lab.fadeHallway(visitor.at)
+    screen?.update(delta)
     composer.render(delta)
     objects?.update(visitor.walking)
   }
@@ -204,6 +229,7 @@ export async function startLab(
       observer.disconnect()
       visitor.dispose()
       composer.dispose()
+      screen?.dispose()
       lab.dispose()
       renderer.dispose()
     }

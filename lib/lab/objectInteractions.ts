@@ -74,11 +74,6 @@ export function createObjectInteractions(
   window.addEventListener("blur", clear, { signal })
   window.addEventListener("resize", clear, { signal })
 
-  const open = ({ settings }: NonNullable<ReturnType<typeof pick>>) => {
-    if (settings.href)
-      window.open(settings.href, "_blank", "noopener,noreferrer")
-  }
-
   // Safari doesn't count clicks as user gestures while the pointer is locked, so it blocks their
   // new tabs. Unlock on press instead: by the release the pointer is free, and that does count.
   let pressed: ReturnType<typeof pick>
@@ -89,7 +84,7 @@ export function createObjectInteractions(
       if (event.button || document.pointerLockElement !== canvas) return
       aim.set(0, 0)
       const target = pick()
-      if (!target?.settings.href) return
+      if (!target?.settings.activate) return
       pressed = target
       document.exitPointerLock()
     },
@@ -99,19 +94,19 @@ export function createObjectInteractions(
   window.addEventListener(
     "pointerup",
     () => {
-      if (pressed) open(pressed)
+      pressed?.settings.activate?.()
     },
     { signal }
   )
 
   // Pick again on click: taps have no hover, and the camera can move between frames.
   const activate = (event: MouseEvent, walking: Walking) => {
-    if (pressed) return true // already opened on release
+    if (pressed) return true // already activated on release
     if (walking === "mouse") aim.set(0, 0)
     else pointAt(event)
     const target = pick()
     if (!target) return false
-    open(target)
+    target.settings.activate?.()
     // Placeholder actions also consume the click so it doesn't start walking.
     return true
   }
@@ -124,7 +119,7 @@ export function createObjectInteractions(
       if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
       if (!current || isControl(event.target)) return
       event.preventDefault()
-      open(current)
+      current.settings.activate?.()
     },
     { signal }
   )
@@ -137,7 +132,7 @@ export function createObjectInteractions(
 
     const target = walking || hovering ? pick() : undefined
     current = target
-    const cursor = hovering && target?.settings.href ? "pointer" : ""
+    const cursor = hovering && target?.settings.activate ? "pointer" : ""
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor
     if (!target) {
       if (tooltip.textContent) tooltip.textContent = ""
@@ -157,12 +152,12 @@ export function createObjectInteractions(
       point.fromBufferAttribute(vertices, i).applyMatrix4(projection)
       if (point.z >= -1 && point.z <= 1) bounds.expandByPoint(point)
     }
-    const label = settings.href
+    const label = settings.activate
       ? settings.label
       : `${settings.label} •\u00a0soon`
     if (tooltip.textContent !== label) {
       tooltip.textContent = label
-      tooltip.toggleAttribute("data-soon", !settings.href)
+      tooltip.toggleAttribute("data-soon", !settings.activate)
       edge = undefined
     }
     edge = placeTooltip(bounds, canvas, tooltip, edge, walking)

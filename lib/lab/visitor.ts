@@ -29,6 +29,8 @@ interface Controls {
   stick: HTMLElement
   onWalk(walking: Walking): void
   onObjectClick?(event: MouseEvent, walking: Walking): boolean
+  /** Instead of at the door. */
+  start?: { x: number; z: number; yawDeg: number; pitchDeg: number }
 }
 
 /** Where the visitor stands and looks. Walks with the keyboard or two thumbs; at rest, breathes: a tiny move forward
@@ -36,16 +38,22 @@ interface Controls {
 export function createVisitor(
   camera: PerspectiveCamera,
   collider: Collider,
-  { canvas, stick, onWalk, onObjectClick }: Controls
+  {
+    canvas,
+    stick,
+    onWalk,
+    onObjectClick,
+    start = { ...layout.spawn, pitchDeg }
+  }: Controls
 ) {
   const still = matchMedia("(prefers-reduced-motion: reduce)")
   const listeners = new AbortController()
   const { signal } = listeners
-  const at = { x: layout.spawn.x, z: layout.spawn.z }
+  const at = { x: start.x, z: start.z }
   const velocity = { x: 0, z: 0 }
   const held = new Set<string>()
-  let yaw = MathUtils.degToRad(layout.spawn.yawDeg)
-  let pitch = MathUtils.degToRad(pitchDeg)
+  let yaw = MathUtils.degToRad(start.yawDeg)
+  let pitch = MathUtils.degToRad(start.pitchDeg)
   let calm = 1 // 1 at rest, 0 while walking
   let steps = 0 // steps walked so far; each whole number is a footfall
   let breaths = 0 // how far through the current breath, 0 to 1
