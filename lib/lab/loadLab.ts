@@ -11,7 +11,6 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js"
 import cameraConfig from "@/config/camera.json"
 import layout from "@/config/layout.json"
 import objects from "@/config/objects.json"
-import { fetchModel } from "./fetchModel"
 
 const objectSettings = new Map(Object.entries(objects))
 type ObjectSettings = { label: string; activate?: () => void }
@@ -69,11 +68,10 @@ export async function loadLab(
   actions: Record<string, (() => void) | undefined>
 ): Promise<Lab> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
-  const file = await fetchModel(url, (bytes) => {
+  const { scene: root } = await loader.loadAsync(url, (e) => {
     // the server compresses the file, so its Content-Length is missing or too small
-    onProgress(Math.min(1, bytes / __LAB_BYTES__))
+    onProgress(Math.min(1, e.loaded / __LAB_BYTES__))
   })
-  const { scene: root } = await loader.parseAsync(file, "")
 
   const interactiveObjects = new Map<string, Object3D>()
   const glowingObjects = new Map<Object3D, ObjectSettings>()

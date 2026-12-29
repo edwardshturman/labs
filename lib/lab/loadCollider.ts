@@ -3,12 +3,11 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js"
 import layout from "@/config/layout.json"
 import { Collider } from "./collider"
-import { fetchModel } from "./fetchModel"
 
 export async function loadCollider(url: string) {
   const { scene } = await new GLTFLoader()
     .setMeshoptDecoder(MeshoptDecoder)
-    .parseAsync(await fetchModel(url), "")
+    .loadAsync(url)
   scene.updateMatrixWorld(true)
   const triangles: number[] = []
   const corner = new Vector3()
