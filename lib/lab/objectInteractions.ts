@@ -52,8 +52,10 @@ export function createObjectInteractions(
   const point = new Vector3()
   let edge: Edge | undefined
   let hovering = false
+  let current: ReturnType<typeof pick> // what the tooltip is showing, for the keyboard
   const clear = () => {
     hovering = false
+    current = undefined // don't wait a frame, or for one that never comes
   }
   const track = (event: PointerEvent) => {
     hovering = event.pointerType !== "touch" && !event.buttons
@@ -61,10 +63,21 @@ export function createObjectInteractions(
   }
   canvas.addEventListener("pointermove", track, { signal })
   canvas.addEventListener("pointerup", track, { signal })
-  for (const type of ["pointerleave", "pointerdown", "pointercancel"] as const)
+  // The render loop stops with the context, so nothing would pick again.
+  for (const type of [
+    "pointerleave",
+    "pointerdown",
+    "pointercancel",
+    "webglcontextlost"
+  ] as const)
     canvas.addEventListener(type, clear, { signal })
   window.addEventListener("blur", clear, { signal })
   window.addEventListener("resize", clear, { signal })
+
+  const open = ({ settings }: NonNullable<ReturnType<typeof pick>>) => {
+    if (settings.href)
+      window.open(settings.href, "_blank", "noopener,noreferrer")
+  }
 
   // Pick again on click: taps have no hover, and the camera can move between frames.
   const activate = (event: MouseEvent, walking: Walking) => {
@@ -72,11 +85,23 @@ export function createObjectInteractions(
     else pointAt(event)
     const target = pick()
     if (!target) return false
-    if (target.settings.href)
-      window.open(target.settings.href, "_blank", "noopener,noreferrer")
+    open(target)
     // Placeholder actions also consume the click so it doesn't start walking.
     return true
   }
+
+  // Space or Enter opens whatever the tooltip is showing, hovered or centered while walking.
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (!["Space", "Enter", "NumpadEnter"].includes(event.code)) return
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
+      if (!current || isControl(event.target)) return
+      event.preventDefault()
+      open(current)
+    },
+    { signal }
+  )
 
   const update = (walking: Walking) => {
     if (walking) {
@@ -84,7 +109,8 @@ export function createObjectInteractions(
       aim.set(0, 0)
     }
 
-    const target = walking || hovering ? pick() : null
+    const target = walking || hovering ? pick() : undefined
+    current = target
     const cursor = hovering && target?.settings.href ? "pointer" : ""
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor
     if (!target) {
@@ -116,6 +142,16 @@ export function createObjectInteractions(
     edge = placeTooltip(bounds, canvas, tooltip, edge, walking)
   }
   return { update, activate }
+}
+
+/** Focused controls keep Space and Enter for themselves, e.g. the debug panel. */
+function isControl(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    !!target.closest(
+      "button, a[href], input, select, textarea, [contenteditable]"
+    )
+  )
 }
 
 /** Keep the label beside the visible part of the object, inside Safari's usable viewport. */
