@@ -110,9 +110,12 @@ export function openDebugPanel(
   gui.add(actions, "ascii").name("export ascii.json")
   gui.add(actions, "camera").name("export camera.json")
   gui.add(actions, "still").name("export still.json")
-  return () => {
-    removeEventListener("keydown", onKey)
-    gui.destroy()
+  return {
+    show: (on: boolean) => gui.show(on),
+    close() {
+      removeEventListener("keydown", onKey)
+      gui.destroy()
+    }
   }
 }
 

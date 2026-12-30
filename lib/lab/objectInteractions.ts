@@ -56,6 +56,7 @@ export function createObjectInteractions(
   const clear = () => {
     hovering = false
     current = undefined // don't wait a frame, or for one that never comes
+    edge = undefined
   }
   const track = (event: PointerEvent) => {
     hovering = event.pointerType !== "touch" && !event.buttons
@@ -162,7 +163,7 @@ export function createObjectInteractions(
     }
     edge = placeTooltip(bounds, canvas, tooltip, edge, walking)
   }
-  return { update, activate }
+  return { update, activate, clear }
 }
 
 /** Focused controls keep Space and Enter for themselves, e.g. the debug panel. */

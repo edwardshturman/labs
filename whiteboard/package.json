@@ -1,0 +1,27 @@
+{
+  "name": "labs-whiteboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "predev": "bun install",
+    "dev": "cf dev --port 8787",
+    "typecheck": "cf workers types && tsc",
+    "build": "cf build",
+    "deploy": "cf deploy"
+  },
+  "dependencies": {
+    "jose": "6.3.1",
+    "partyserver": "0.5.10",
+    "y-partyserver": "2.2.0",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.2.3",
+    "cf": "1.4.0",
+    "typescript": "6.0.3",
+    "vite": "8.4.6"
+  },
+  "engines": {
+    "node": "24.x"
+  }
+}

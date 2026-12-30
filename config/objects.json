@@ -7,5 +7,5 @@
     "glow": true
   },
   "guitar": { "label": "play a tune", "action": "", "glow": false },
-  "whiteboard": { "label": "shopping list", "action": "", "glow": false }
+  "whiteboard": { "label": "whiteboard", "action": "whiteboard", "glow": true }
 }

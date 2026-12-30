@@ -10,7 +10,7 @@ this project is a companion web app for the space, modelled as a digital recreat
 
 ### navigation & movement
 
-use <kbd>WASD</kbd> and mouse to look around on desktop. on touchscreens, steer with the joystick and drag.
+on desktop, click in, then use <kbd>WASD</kbd> to walk and the mouse to look around. press <kbd>Esc</kbd> to stop. on touchscreens, steer with the joystick and drag.
 
 devices with reduced motion enabled have breathing & head bob disabled.
 
@@ -20,12 +20,13 @@ hover over or look at a glowing object to see its action. you can click, tap, or
 
 interacting with the printer will ask you to sign in with google, after which you'll return to the labs. depending on what account you sign in with, this may unlock certain features & easter eggs :)
 
+everyone sees the same live whiteboard. signed-in, approved visitors can click it to be able to pick up a marker and draw. hover over a stroke to see who drew it. press <kbd>Esc</kbd>, or tap done, to walk away.
+
 ## roadmap
 
 - higher-quality scans
 - more interactive objects:
   - clicking the guitar plays a tune
-  - clicking the whiteboard opens up a collaborative shopping list / drawing board
 - rescan workflow + automatically realign the layout, repairs, and interactive objects
 
 ## running locally
@@ -34,9 +35,9 @@ use node 24 & bun (tested on 1.4.2). run `bun install --frozen-lockfile`, then `
 
 to enable the speakers, set `NEXT_PUBLIC_SPOTIFY_PLAYLIST_URL` to the full spotify playlist url in `.env.local` or your deployment's build environment. next.js includes the url in the public client bundle at build time. leave it unset to keep the speakers inactive.
 
-### google sign-in
+### auth
 
-to enable the printer:
+to enable google sign-in via the printer:
 
 create a google oauth web client. register `http://localhost:3000/api/auth/callback/google` and the same path on your production https origin as authorized redirect uris. set these server-only variables in `.env.local` and in your deployment environment:
 
@@ -51,6 +52,29 @@ AUTH_ALLOWED_EMAILS=example1@usfca.edu,example2@usfca.edu
 use the site's origin for `NEXTAUTH_URL`. generate a separate `NEXTAUTH_SECRET` for each environment with `openssl rand -base64 32`. keep all five variables private to the server, without a `NEXT_PUBLIC_` prefix. no database needed.
 
 use `await getLabVisitor()` from `@/auth` inside any future protected server action or route handler, and refuse access when it returns `null`. the printer's glow is only a visual cue.
+
+### whiteboard
+
+the drawing lives in a cloudflare worker with a durable object, the code for which is in `whiteboard/`. to run it locally, you'll need [auth](#auth) set up as described above, as it's gated to `AUTH_ALLOWED_EMAILS`.
+
+make up a secret with `openssl rand -base64 32` and put it in `whiteboard/.dev.vars`:
+
+```dotenv
+WHITEBOARD_SECRET=
+```
+
+add the same secret to the site's `.env.local`, along with the worker's address. you can also leave these unset to keep the whiteboard inactive.
+
+```dotenv
+WHITEBOARD_SECRET=
+NEXT_PUBLIC_WHITEBOARD_URL=http://localhost:8787
+```
+
+then run `bun dev` in both the repo root and `whiteboard/`.
+
+to deploy it, put a different secret in `whiteboard/.dev.vars.production`. in `whiteboard/`, run `bun install`, `bunx cf auth login`, and `bun run deploy --secrets-file .dev.vars.production`. set both variables above in the site's deployment environment, with the worker's `https://` address, and redeploy the site.
+
+the worker stores the drawing, plus the artist's first name for the tooltip on hover, as well as a unique code to dedupe names, seeded by their email address & the secret.
 
 ## a note on assets
 
