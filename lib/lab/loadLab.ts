@@ -62,16 +62,41 @@ export interface Lab {
   dispose(): void
 }
 
+const EXTRAS_TIMEOUT = 6_500
+
+/** Only for signed-in visitors. The lab still works without them, e.g. if the session just ended or they take too long. */
+export async function loadExtras(
+  url: string,
+  signal: AbortSignal
+): Promise<Object3D | null> {
+  try {
+    const response = await fetch(url, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(EXTRAS_TIMEOUT)])
+    })
+    if (!response.ok) throw new Error(`${url}: ${response.status}`)
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+    return (await loader.parseAsync(await response.arrayBuffer(), "")).scene
+  } catch (error) {
+    if (!signal.aborted) console.warn(error)
+    return null
+  }
+}
+
 export async function loadLab(
   url: string,
   onProgress: (fraction: number) => void,
-  actions: Record<string, (() => void) | undefined>
+  actions: Record<string, (() => void) | undefined>,
+  extras: Promise<Object3D | null>
 ): Promise<Lab> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
-  const { scene: root } = await loader.loadAsync(url, (e) => {
-    // the server compresses the file, so its Content-Length is missing or too small
-    onProgress(Math.min(1, e.loaded / __LAB_BYTES__))
-  })
+  const [{ scene: root }, extraScene] = await Promise.all([
+    loader.loadAsync(url, (e) => {
+      // the server compresses the file, so its Content-Length is missing or too small
+      onProgress(Math.min(1, e.loaded / __LAB_BYTES__))
+    }),
+    extras
+  ])
+  if (extraScene) root.add(extraScene)
 
   const interactiveObjects = new Map<string, Object3D>()
   const glowingObjects = new Map<Object3D, ObjectSettings>()

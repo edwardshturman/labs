@@ -54,7 +54,7 @@ use `await getLabVisitor()` from `@/auth` inside any future protected server act
 
 ## a note on assets
 
-a fresh clone includes everything the app serves. git tracks the compressed scene & collision mesh in `public/models/`, the desktop & touch fallback frames in `config/still.json`, and the share image above.
+a fresh clone includes everything the app serves. git tracks the compressed scene & collision mesh in `public/models/`, a few extras for signed-in visitors in `models/`, the desktop & touch fallback frames in `config/still.json`, and the share image above.
 
 git ignores `assets/` because the originals are large and the intermediate files can be regenerated. rebuilding the scene from scratch requires the four original files marked below.
 
@@ -80,6 +80,7 @@ assets/
     ├── room-cut.glb            # scanned objects removed
     ├── standins/               # replacement models, textures, and texture coordinates
     ├── alignment.json          # object positions & rotations
+    ├── extras.glb              # easter eggs
     ├── lab.glb                 # assembled scene before compression
     └── lab-collision.glb       # simplified mesh for walking
 ```

@@ -1,4 +1,4 @@
-// Build both web models and render the previews before replacing any files.
+// Build the web models and render the previews before replacing any files.
 import {
   copyFileSync,
   existsSync,
@@ -9,7 +9,7 @@ import {
   rmSync,
   writeFileSync
 } from "node:fs"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { parseArgs } from "node:util"
 import { type Document, NodeIO } from "@gltf-transform/core"
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions"
@@ -169,11 +169,13 @@ function publish(files: Record<string, Buffer>) {
 }
 
 const models: Record<string, Buffer> = {}
-for (const name of ["lab.glb", "lab-collision.glb"]) {
-  const path = `public/models/${name}`
+const paths = ["public/models/lab.glb", "public/models/lab-collision.glb"]
+// served only to signed-in visitors, so the previews do without
+if (!args.preview) paths.push("models/extras.glb")
+for (const path of paths) {
   models[path] = args.preview
     ? readFileSync(path)
-    : await build(`assets/source/${name}`, path)
+    : await build(`assets/source/${basename(path)}`, path)
 }
 
 if (!args.preview) {

@@ -1,13 +1,13 @@
 """Modeled stand-ins for the objects, built to measured or published sizes.
 
     python3 scripts/standin_textures.py
-    scripts/blender.sh scripts/build_standins.py [-- od11 guitar whiteboard]
+    scripts/blender.sh scripts/build_standins.py [-- od11 guitar whiteboard green-plum box-gold ...]
 
 Writes assets/source/standins/<id>.glb (one mesh, one atlas material, soft shading in COLOR_0
 because the room is drawn unlit) and assets/review/standin-<id>.png.
 
-Origins: od11 and guitar at the centre of their footprint, on the ground; whiteboard at the board's
-centre, on the wall plane. +Y is up and +Z is the front, into the room.
+Origins: at the centre of the footprint, on the ground, except the whiteboard's: the board's centre, on the
+wall plane. +Y is up and +Z is the front, into the room.
 """
 import json
 import math
@@ -41,8 +41,9 @@ class Builder:
         r = self.rects[rect]
         return self.uv(rect, (x - r["x0"]) / (r["x1"] - r["x0"]), (y - r["y0"]) / (r["y1"] - r["y0"]))
 
-    def add(self, verts, faces, uvs, smooth=False, lit=False):
-        """lit: the texture is a photo with its own lighting, so leave it alone."""
+    def add(self, verts, faces, uvs, smooth=False, lit=False, dim=1.0):
+        """lit: the texture is a photo with its own lighting, so leave it alone. dim darkens each vertex, for the inside of things."""
+        dim = np.broadcast_to(np.asarray(dim, float), len(verts))
         verts, uvs = self.place(np.asarray(verts, float)), np.asarray(uvs, float)
         normals = np.zeros_like(verts)
         out = []
@@ -53,7 +54,7 @@ class Builder:
         if not smooth:                                    # split so every face has its own shade
             flat = [i for f in faces for i in f]
             normals = np.repeat(np.array(out), [len(f) for f in faces], axis=0)
-            verts, uvs = verts[flat], uvs[flat]
+            verts, uvs, dim = verts[flat], uvs[flat], dim[flat]
             ends = np.cumsum([0] + [len(f) for f in faces])
             faces = [tuple(range(a, b)) for a, b in zip(ends[:-1], ends[1:])]
         else:
@@ -63,6 +64,7 @@ class Builder:
         # ceiling light (linear values): full on top, dimmer on the sides, dark underneath; left and
         # right sides a little darker than front and back so that corners read
         shade = np.ones(len(verts)) if lit else np.where(ny > 0, 0.7 + 0.3 * ny, 0.7 + 0.42 * ny) * (1 - 0.18 * nx ** 2)
+        shade = shade * dim
         base = len(self.verts)
         self.verts += verts.tolist()
         self.uvs += uvs.tolist()
@@ -131,7 +133,7 @@ def atlas_material(name):
     return m
 
 
-# ---------------------------------------------------------------- the three objects
+# ---------------------------------------------------------------- the objects
 
 def od11(b, _):
     half, height, base = 131.0, 281.0, 10.0
@@ -242,6 +244,144 @@ def guitar(b, shape):
                 (sx * 122, y1 + 8, z1 + 17), (sx * 122, y1 + 62, z1 + 22)], 8.5, "cork", 8)
 
 
+SIDES = 32
+TURN = np.linspace(-math.pi, math.pi, SIDES + 1)              # the seam, at the back, has its vertices twice
+
+
+def lathe(b, profile, rect, t, **shading):
+    """Turns (radius, height) pairs around the y axis; outside is to the right of the way up. Returns its rings."""
+    m = SIDES + 1
+    r, y = np.repeat(np.array(profile, float), m, 0).T
+    a = np.tile(TURN, len(profile))
+    faces = [(i * m + j, i * m + j + 1, (i + 1) * m + j + 1, (i + 1) * m + j) for i in range(len(profile) - 1) for j in range(SIDES)]
+    verts = np.c_[r * np.sin(a), y, r * np.cos(a)]
+    dim = np.repeat(shading.pop("dim", np.ones(len(profile))), m)
+    b.add(verts, faces, b.uv(rect, a / (2 * math.pi) + 0.5, np.repeat(t, m)), smooth=True, dim=dim, **shading)
+    return verts.reshape(len(profile), m, 3)
+
+
+def disc(b, ring, rect, up=True, **shading):
+    ring = ring[:-1]
+    b.add(ring, [tuple(range(SIDES))[::1 if up else -1]], b.uv(rect, np.full(SIDES, 0.5), np.full(SIDES, 0.5)), **shading)
+
+
+def bottle(b, shape):
+    outside, inside = shape["outside"], shape["inside"]
+    outside[0][1] = 0
+    around = lathe(b, outside, "wrap", [y / outside[-1][1] for _, y in outside], lit=True)
+    disc(b, around[0], "base", up=False)
+    mouth = lathe(b, inside, "mouth", [1, 0.9, 0.8, 0], lit=True)
+    b.add(mouth[-1][:-1], [tuple(range(SIDES))], b.uv("mouth", np.full(SIDES, 0.5), np.zeros(SIDES)), lit=True)
+
+
+def cup(b, shape):
+    top, bottom, h = shape["top"], shape["bottom"], shape["height"]
+    at = lambda y, inset=0.0: (bottom + (top - bottom) * y / h - inset, y)  # noqa: E731
+    wall = lathe(b, [at(0), at(h / 2), at(h - 3)], "wall", [0, 0.5, 1], lit=True)
+    disc(b, wall[0], "red", up=False)
+    lathe(b, [at(h - 3), (top + 2, h - 3.5), (top + 3, h - 1.5), (top + 1.5, h), at(h, 1), at(h / 2, 1.2)], "white", [0.1, 0.2, 0.4, 0.6, 0.8, 0.9],
+          dim=[0.8, 0.8, 1.2, 1, 1.25, 0.95])
+    floor = lathe(b, [at(h / 2, 1.2), at(4, 1.2)], "white", [0.5, 0.1], dim=[0.95, 0.65])
+    disc(b, floor[-1], "white", dim=0.6)
+
+
+def can(b, shape):
+    r, h = shape["radius"], shape["height"]
+    low = lathe(b, [(r - 7, 0), (r - 1, 6), (r, 9)], "metal", [0, 0.2, 0.4])
+    disc(b, low[0], "metal", up=False)
+    lathe(b, [(r, 9), (r, h - 12)], "face", [0, 1], dim=[1.25, 1.25])
+    lid = lathe(b, [(r, h - 12), (r - 4, h - 2), (r - 4, h), (r - 6, h), (r - 7, h - 4)], "metal", [0.4, 0.6, 0.7, 0.8, 0.9])
+    disc(b, lid[-1], "metal", dim=0.9)
+    x, y, z = np.array([(math.cos(a) * 9, h - 3.6, 10 + math.sin(a) * 7) for a in np.linspace(0, math.tau, 12, endpoint=False)]).T      # where it opens
+    b.add(np.c_[x, y, z], [tuple(range(12))[::-1]], b.uv("dark", np.full(12, 0.5), np.full(12, 0.5)), lit=True)
+
+
+# Flaps of the open cartons: side, length, how far they lean out from upright (degrees), what is printed outside,
+# and optionally a torn upper edge and a hand hole.
+FLAPS = {
+    "brown": [("front", 165, 141, "front", {}), ("right", 150, 171, "side", {}), ("back", 140, 14, "front", {}), ("left", 140, 166, "side", {})],
+    "gold": [("back", 46, 4, "ink", {"torn": 12}), ("right", 92, 52, "ink", {"torn": 16, "hole": True}), ("left", 52, 7, "ink", {"torn": 10}),
+               ("front", 24, 6, "inside", {"torn": 9})],
+    "light": [("front", 74, 4, "inside", {"hole": True}), ("right", 74, 48, "ink", {}), ("left", 70, 24, "ink", {}), ("back", 60, 5, "ink", {"torn": 8})],
+    "green": [("back", 88, 10, "ink", {}), ("left", 60, 20, "ink", {"torn": 6}), ("right", 66, 62, "ink", {}), ("front", 16, 6, "ink", {"torn": 7})],
+}
+FILL = {"brown": [("paper", 40)], "gold": [("bag", 62)], "light": [("paper", 156)], "green": [("paper", 84)]}       # what covers the bottom, and how deep
+LUMPS = [("paper", (-181, -84), (-30, 88), 190), ("bag", (-181, -25), (-161, -22), 200)]                  # the brown box: x and z range, height
+
+
+def heights(x, z, size, depth):
+    """A crumpled surface: height over the floor of a carton."""
+    rng = np.random.default_rng(size)
+    waves = sum(k * np.sin(rng.normal(0, f, 2) @ np.array([x.ravel(), z.ravel()]) + rng.uniform(0, 6)) for f, k in ((0.02, 1), (0.05, 0.8), (0.09, 0.5)))
+    return depth + 9 * np.clip(waves.reshape(x.shape), -1.5, 1.5)
+
+
+def carton(b, shape, kind):
+    w, d, h = shape["size"]
+    t, rng = 3.0, np.random.default_rng(len(kind))
+    # each side seen from outside: where its lower left corner is, which way is right, which way is out, how wide
+    sides = {"front": ((-w / 2, d / 2), (1, 0), (0, 1), w), "right": ((w / 2, d / 2), (0, -1), (1, 0), d),
+             "back": ((w / 2, -d / 2), (-1, 0), (0, -1), w), "left": ((-w / 2, -d / 2), (0, 1), (-1, 0), d)}
+    flaps = {f[0]: f[1:] for f in FLAPS[kind]}
+    for side, ((x0, z0), (rx, rz), (ox, oz), wide) in sides.items():
+        at = lambda u, y, inset=0.0: np.stack([x0 + rx * u - ox * inset, np.broadcast_to(y, np.shape(u)).astype(float), z0 + rz * u - oz * inset], -1)  # noqa: E731, B023
+        u = np.array([0, wide, wide, 0], float)
+        b.add(at(u, [0, 0, h, h]), [(0, 1, 2, 3)], b.uv("front" if side in ("front", "back") else "side", [0, 1, 1, 0], [0, 0, 1, 1]), dim=1.22)
+        v, y = np.array([t, wide - t] * 3), np.repeat([t, h * 0.6, h], 2)
+        b.add(at(v, y, t), [(1, 0, 2, 3), (3, 2, 4, 5)], b.uv("inside" if kind != "brown" or side == "back" else "side", v / wide, y / h), dim=np.repeat([0.5, 0.85, 1.15], 2))
+        b.add(np.r_[at(u[:2], [h, h]), at(np.array([wide - t, t]), [h, h], t)], [(0, 1, 2, 3)], b.uv("edge", [0, 1, 1, 0], [0, 0, 1, 1]))
+
+        long, lean, printed, extra = flaps[side]
+        lean = math.radians(lean)
+        up, out = np.array([ox * math.sin(lean), math.cos(lean), oz * math.sin(lean)]), np.array([ox * math.cos(lean), -math.sin(lean), oz * math.cos(lean)])
+        along = np.array([rx, 0, rz])
+        hinge = np.array([x0, h, z0]) - np.array([ox, 0, oz]) * t / 2
+        if lean > math.pi / 2:                               # folded over: keep clear of the wall it hangs against
+            hinge = hinge + np.array([ox, 0, oz]) * (t + 2)
+        rim = [(3.0, 0.0), (wide - 3, 0.0)]
+        if "torn" in extra:
+            n = 14
+            rim += [(wide - 3 - (wide - 6) * k / n, long + rng.uniform(-1, 0.6) * extra["torn"]) for k in range(n + 1)]
+        else:
+            rim += [(wide - 5, long - 3), (wide - 8, long), (8, long), (5, long - 3)]
+        outline = list(rim)
+        if "hole" in extra:                                 # cut from the hinge side, so the outline stays one polygon
+            c, reach, r = wide / 2, min(38, wide / 5), 13
+            y0 = long * 0.5
+            hole = [(c + reach * sx + r * math.sin(a), y0 + r * math.cos(a)) for sx, start in ((1, 0), (-1, math.pi)) for a in np.linspace(start, start + math.pi, 7)]
+            first = min(range(len(hole)), key=lambda k: abs(hole[k][0] - c) + hole[k][1])
+            hole = hole[first:] + hole[:first + 1]
+            outline = [rim[0], (hole[0][0], 0.0), *hole, (hole[0][0], 0.0), *rim[1:]]
+        p = np.array(outline)
+        face = lambda q, lift: hinge + q[:, :1] * along + q[:, 1:] * up + lift * out  # noqa: E731, B023
+        uv = lambda rect: b.uv(rect, p[:, 0] / wide, p[:, 1] / long)  # noqa: E731, B023
+        order = tuple(range(len(p)))
+        b.add(face(p, t / 2), [order], uv(printed), dim=1.15)
+        b.add(face(p, -t / 2), [order[::-1]], uv("flap" if kind != "brown" or side == "front" else "side"), dim=1.12)
+        q, n = np.array(rim), len(rim)
+        b.add(np.r_[face(q, t / 2), face(q, -t / 2)], [(i, i + n, (i + 1) % n + n, (i + 1) % n) for i in range(1, n)], b.uv("edge", np.full(2 * n, 0.5), np.full(2 * n, 0.5)))
+    flat = np.array([(-w / 2, 0, -d / 2), (w / 2, 0, -d / 2), (w / 2, 0, d / 2), (-w / 2, 0, d / 2)]) * (0.98, 1, 0.98)
+    b.add(flat + (0, t, 0), [(3, 2, 1, 0)], b.uv("inside", [0, 1, 1, 0], [0, 0, 1, 1]), dim=0.42)
+
+    def sheet(rect, xs, zs, height):
+        """Crumpled stuff, faceted so its creases catch the light."""
+        n = 15
+        x, z = np.meshgrid(np.linspace(*xs, n), np.linspace(*zs, n))
+        y = height(x, z)
+        k = lambda i, j: i * n + j  # noqa: E731
+        faces = [f for i in range(n - 1) for j in range(n - 1) for f in ((k(i, j), k(i + 1, j), k(i + 1, j + 1)), (k(i, j), k(i + 1, j + 1), k(i, j + 1)))]
+        b.add(np.c_[x.ravel(), y.ravel(), z.ravel()], faces, b.uv(rect, (x - xs[0]).ravel() / (xs[1] - xs[0]), (z - zs[0]).ravel() / (zs[1] - zs[0])),
+              dim=(0.55 + 0.45 * np.clip(y / (h * 0.7), 0, 1)).ravel())
+    for rect, depth in FILL[kind]:
+        sheet(rect, (-w / 2 + t, w / 2 - t), (-d / 2 + t, d / 2 - t), lambda x, z: heights(x, z, len(kind), depth))  # noqa: B023
+    for k, (rect, xs, zs, tall) in enumerate(LUMPS if kind == "brown" else []):
+        mid, half = (np.mean(xs), np.mean(zs)), ((xs[1] - xs[0]) / 2, (zs[1] - zs[0]) / 2)
+        def lump(x, z):
+            far = np.maximum(np.abs(x - mid[0]) / half[0], np.abs(z - mid[1]) / half[1])  # noqa: B023
+            return np.maximum(t + 1, heights(x, z, 40 + k, tall) * np.sqrt(np.clip(1 - far ** 3, 0, 1)))  # noqa: B023
+        sheet(rect, xs, zs, lump)
+
+
 def lower_edge(body, x):
     """y of the body outline at half width x, on its lower side."""
     low = body[body[:, 0].argmax():]                      # widest point down to the tail
@@ -254,6 +394,9 @@ VIEWS = {  # yaw of each copy, spacing (m), camera eye, target, horizontal field
     "od11": ([25, 205], 0.55, (0, 0.75, 1.9), (0, 0.12, 0), 36),
     "guitar": ([0, -38, -90, 180, 145], 0.62, (0, 0.95, 5.2), (0, 0.55, 0), 36),
     "whiteboard": ([0, 50], 1.9, (0, 0.1, 5.5), (0, 0, 0), 42),
+    **{k: ([0, -50, 50, 180], 0.12, (0, 0.42, 0.88), (0, 0.108, 0), 32)
+       for k in ("green-plum", "green-strawberry", "green-peach", "gold-light", "gold", "gold-dark", "cup", "can")},
+    **{f"box-{k}": ([-25, 40, 160], 0.62, (0, 1.05, 1.35), (0, 0.15, 0), 62) for k in ("brown", "gold", "light", "green")},
 }
 
 
@@ -285,7 +428,9 @@ def main():
     for name in names:
         sl.reset()
         b = Builder(LAYOUT[name]["rects"])
-        {"od11": od11, "guitar": guitar, "whiteboard": whiteboard}[name](b, LAYOUT[name]["shape"])
+        kind, _, variant = name.partition("-")
+        make = {"od11": od11, "guitar": guitar, "whiteboard": whiteboard, "green": bottle, "gold": bottle, "cup": cup, "can": can, "box": carton}[kind]
+        make(b, LAYOUT[name]["shape"], *([variant] if kind == "box" else []))
         obj = b.finish(name)
         v = sl.get_verts(obj)
         size = (v.max(0) - v.min(0)) * 1000

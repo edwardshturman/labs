@@ -2,7 +2,7 @@
 
     python3 scripts/align_objects.py [od11-a guitar ...]      (needs numpy, scipy and Pillow)
 
-placements.json holds the rough spots read off the marked-up top-down. Two methods:
+placements.json holds the rough spots read off the marked-up top-down. Two methods here; drop_objects.py handles "drop":
   stands  on the floor and upright, so only x, z and yaw are free. Trimmed point-to-plane ICP from the
           scan to the model, started from several yaws.
   wall    flat against a wall. Yaw and depth come from a plane fit; the position along the wall and the
@@ -165,8 +165,11 @@ def main():
     result = json.load(open(path)) if os.path.exists(path) else {}
     prims = read_glb(os.path.join(ROOT, "assets/source/room-repaired.glb"))
     scan_tris, colour = max(prims, key=lambda p: len(p[0]))                # the scan itself, not the patches
+    result = {oid: result[oid] for oid in cfgs if oid in result}
     for oid in sys.argv[1:] or cfgs:
         cfg = cfgs[oid]
+        if cfg["method"] == "drop":
+            continue
         if cfg["method"] == "wall":
             fit = fit_wall(cfg, scan_tris, colour)
         else:

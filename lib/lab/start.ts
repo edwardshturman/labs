@@ -14,7 +14,7 @@ import { AsciiEffect } from "./ascii/AsciiEffect"
 import { defaultParams } from "./ascii/params"
 import { ScenePass } from "./ascii/ScenePass"
 import { loadCollider } from "./loadCollider"
-import { loadLab } from "./loadLab"
+import { loadExtras, loadLab } from "./loadLab"
 import { createObjectInteractions } from "./objectInteractions"
 import {
   AT_PRINTER,
@@ -32,7 +32,7 @@ interface Options {
   /** Omitted by the offline frame exporter. */
   tooltip?: HTMLElement
   onSignIn?(): void
-  /** Shown on the printer's screen. */
+  /** Shown on the printer's screen. Signed-in visitors also get the extras. */
   signedIn?: SignedInVisitor
   /** Start at the printer. If its screen is on, watch it turn on. */
   fromSignIn?: boolean
@@ -80,14 +80,22 @@ export async function startLab(
   const playlistUrl = stillExport
     ? undefined
     : process.env.NEXT_PUBLIC_SPOTIFY_PLAYLIST_URL?.trim()
+  const extras = signedIn
+    ? loadExtras("/api/extras", signal)
+    : Promise.resolve(null)
   const [lab, collider] = await Promise.all([
-    loadLab("/models/lab.glb", onProgress, {
-      spotify: playlistUrl
-        ? () => window.open(playlistUrl, "_blank", "noopener,noreferrer")
-        : undefined,
-      signIn: onSignIn
-    }),
-    loadCollider("/models/lab-collision.glb")
+    loadLab(
+      "/models/lab.glb",
+      onProgress,
+      {
+        spotify: playlistUrl
+          ? () => window.open(playlistUrl, "_blank", "noopener,noreferrer")
+          : undefined,
+        signIn: onSignIn
+      },
+      extras
+    ),
+    loadCollider("/models/lab-collision.glb", extras)
   ]).catch((error) => {
     renderer.dispose()
     throw error

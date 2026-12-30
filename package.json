@@ -16,7 +16,7 @@
     "build": "next build",
     "start": "next start",
     "scene": "scripts/blender.sh scripts/repair_room.py && bun run objects",
-    "objects": "python3 scripts/align_objects.py && scripts/blender.sh scripts/cut_objects.py && scripts/blender.sh scripts/assemble.py && bun run assets",
+    "objects": "python3 scripts/align_objects.py && scripts/blender.sh scripts/drop_objects.py && scripts/blender.sh scripts/cut_objects.py && scripts/blender.sh scripts/assemble.py && bun run assets",
     "assets": "bun scripts/build-assets.ts"
   },
   "lint-staged": {
