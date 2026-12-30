@@ -26,6 +26,7 @@ import {
 import { createVisitor, type Walking } from "./visitor"
 import { findGlass } from "./whiteboardGlass"
 import { createWhiteboardInk } from "./whiteboardInk"
+import { touchUpWhiteboard } from "./whiteboardTouchUp"
 import { createWhiteboardTray } from "./whiteboardTray"
 
 const MAX_PIXEL_RATIO = 1.5
@@ -155,6 +156,7 @@ export async function startLab(
   const glass = whiteboard && findGlass(whiteboard)
   const ink = glass && board && createWhiteboardInk(glass, board)
   const tray = ink && createWhiteboardTray(glass)
+  const touchUp = tray && touchUpWhiteboard(whiteboard, glass)
   if (ink) scene.add(glass.group)
   if (tray && tooltip && signedIn)
     drawing = createDrawing({
@@ -281,6 +283,7 @@ export async function startLab(
       screen?.dispose()
       ink?.dispose()
       tray?.dispose()
+      touchUp?.dispose()
       lab.dispose()
       renderer.dispose()
     }

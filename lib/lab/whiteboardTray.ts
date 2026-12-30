@@ -16,6 +16,7 @@ import {
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 import { COLORS, type Tool } from "@/lib/whiteboard/protocol"
 import type { Glass } from "./whiteboardGlass"
+import { createTrayTexture, TOP } from "./whiteboardTrayTexture"
 
 // Measured on the photo of the board, in metres from the bottom left of its glass.
 const TRAY = { left: 0.285, right: 1.494, height: 0.034, depth: 0.062 }
@@ -61,32 +62,17 @@ export function createWhiteboardTray({ group }: Glass) {
   glowing.blendSrcAlpha = OneFactor
   glowing.blendDstAlpha = ZeroFactor
 
-  const add = (geometry: BufferGeometry) => {
-    const mesh = new Mesh(geometry, quiet)
+  const metal = quiet.clone()
+  metal.vertexColors = false
+  metal.map = createTrayTexture()
+
+  const add = (geometry: BufferGeometry, material = quiet) => {
+    const mesh = new Mesh(geometry, material)
     mesh.renderOrder = 1
     group.add(mesh)
     return mesh
   }
-  const { left, right, height, depth } = TRAY
-  const shelf = paint(
-    new BoxGeometry(right - left, height, depth).translate(
-      (left + right) / 2,
-      -height / 2,
-      depth / 2
-    ),
-    "#8f8f94"
-  )
-  // The eraser in the photo of the glass, which would still be there with ours picked up.
-  const { x } = SLOTS.eraser
-  const clean = paint(
-    new BoxGeometry(
-      ERASER.width + 0.012,
-      ERASER.height + 0.006,
-      0.001
-    ).translate(x, (ERASER.height + 0.006) / 2, 0),
-    "#a6aaa9"
-  )
-  const fixed = add(merge([shelf, clean]))
+  const shelf = add(tray(), metal)
 
   const meshes = tools.map((tool) => {
     const mesh = add(tool === "eraser" ? eraser() : marker(COLORS[tool]))
@@ -118,6 +104,7 @@ export function createWhiteboardTray({ group }: Glass) {
   return {
     /** How far the markers are from the glass. */
     middle: OUT,
+    front: TRAY.depth,
     /** Mark what can be picked up. */
     setGlow(glows: (tool: Tool) => boolean) {
       for (const { tool, mesh } of meshes)
@@ -143,6 +130,13 @@ export function createWhiteboardTray({ group }: Glass) {
       }
       return nearest
     },
+    /** Whether something is over the tray, from where it is on the glass and at the tray's `front`. */
+    isOver(glassY: number, x: number, y: number, slop: number) {
+      const { left, right, height } = TRAY
+      return (
+        glassY < 0 && y > -height - slop && x > left - slop && x < right + slop
+      )
+    },
     /**
      * `at` is where on the glass the tool in use is held, if it is. Markers get no thinner than `thinnest`, in metres,
      * or their colors are lost on small screens.
@@ -165,12 +159,35 @@ export function createWhiteboardTray({ group }: Glass) {
       place()
     },
     dispose() {
-      fixed.geometry.dispose()
+      shelf.geometry.dispose()
+      metal.map?.dispose()
+      metal.dispose()
       for (const { mesh } of meshes) mesh.geometry.dispose()
       quiet.dispose()
       glowing.dispose()
     }
   }
+}
+
+function tray() {
+  const { left, right, height, depth } = TRAY
+  const box = new BoxGeometry(right - left, height, depth).translate(
+    (left + right) / 2,
+    -height / 2,
+    depth / 2
+  )
+  const normal = box.getAttribute("normal")
+  const uv = box.getAttribute("uv")
+  for (let i = 0; i < uv.count; i++) {
+    const [u, v] = [uv.getX(i), uv.getY(i)]
+    const isEnd = normal.getX(i) !== 0
+    uv.setXY(
+      i,
+      isEnd ? (u * depth) / (right - left) : u,
+      normal.getY(i) > 0 ? 1 - TOP * (1 - v) : v * (1 - TOP)
+    )
+  }
+  return box
 }
 
 /** Lies along x, from its cap at 0. */

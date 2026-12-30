@@ -31,6 +31,7 @@ const THINNEST = 14 // px, for a marker
 const SLOP = { mouse: 6, touch: 22 } // px around a marker that still pick it up
 
 type Point = { x: number; y: number }
+type Pointer = Point & { touch: boolean }
 type Held = { pointerId: number; at: Point } & (
   { tool: "eraser" } | { tool: Color; id: string }
 )
@@ -66,7 +67,7 @@ export function createDrawing({
   let active = false
   let tool: Tool | null = null
   let held: Held | null = null // while pressed
-  let pointer: { x: number; y: number; touch: boolean } | null = null
+  let pointer: Pointer | null = null
 
   const canUse = (tool: Tool) =>
     board.status === "drawing" || (tool === "eraser" && board.status === "full")
@@ -101,11 +102,19 @@ export function createDrawing({
       camera.position.distanceTo(glass.group.position) *
       Math.tan(MathUtils.degToRad(camera.fov / 2))) /
     canvas.clientHeight
-  const toolAt = (point: { x: number; y: number; touch: boolean }) => {
+  const slopOf = ({ touch }: Pointer) =>
+    (touch ? SLOP.touch : SLOP.mouse) * pixel()
+  const toolAt = (point: Pointer) => {
     const { x, y } = locate(point, tray.middle)
-    const slop = (point.touch ? SLOP.touch : SLOP.mouse) * pixel()
-    const found = tray.toolAt(x, y, slop)
+    const found = tray.toolAt(x, y, slopOf(point))
     return found && canUse(found) ? found : undefined
+  }
+  /** Anywhere on the tray will do to put back what's in hand. */
+  const canPutBack = (point: Pointer) => {
+    if (!tool) return false
+    const glassY = locate(point).y
+    const { x, y } = locate(point, tray.front)
+    return tray.isOver(glassY, x, y, slopOf(point))
   }
 
   const eraseAt = (points: Point[]) => {
@@ -127,6 +136,7 @@ export function createDrawing({
     if (!visitor.arrived) return
     const found = toolAt(pointer)
     if (found) return pick(found === tool ? null : found) // or put it back
+    if (canPutBack(pointer)) return pick(null)
     const on = locate(pointer)
     if (!tool || !canUse(tool) || !isOnGlass(on)) return
     const { pointerId } = event
@@ -279,7 +289,8 @@ export function createDrawing({
       const inHand = onGlass && !!tool && canUse(tool)
       tray.update(delta, tool, inHand ? tip : null, thinnest)
 
-      const cursor = found ? "pointer" : inHand ? "crosshair" : ""
+      const canClick = found || (!held && canPutBack(pointer))
+      const cursor = canClick ? "pointer" : inHand ? "crosshair" : ""
       if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor
       const at = toBoard(tip)
       const stroke =
