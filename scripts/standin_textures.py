@@ -1,12 +1,14 @@
-"""Texture atlases for the modeled stand-ins, cut from the photos in assets/objects/.
+"""Texture atlases for the modeled stand-ins, cut from the photos in assets/objects/ or drawn here.
 
-    python3 scripts/standin_textures.py        (needs numpy and Pillow)
+    python3 scripts/standin_textures.py [green-plum box-gold ...]        (needs numpy and Pillow)
 
 Pixel picks below are in the photos at half size, upright. Replace them if a photo is replaced.
 Writes assets/source/standins/<id>.png and layout.json, which build_standins.py reads.
 """
 import json
+import math
 import os
+import sys
 
 import numpy as np
 from PIL import Image, ImageFilter, ImageOps
@@ -45,6 +47,19 @@ TUNERS = _c2([(280, 300), (285, 432), (279, 562), (489, 298), (475, 432), (468, 
 # ---- outer corners: top-left, top-right, bottom-right, bottom-left
 OD11_TOP = [(222, 569), (1938, 589), (1943, 2314), (188, 2319)]
 WHITEBOARD = [(242, 419), (2434, 444), (2388, 1827), (293, 1878)]
+
+# ---- drinks: nothing here is a photo. Outlines are (radius, height) in mm from the base up; "label" is from, to, half width in degrees.
+GREEN = [(22, 0), (30, 3), (32.5, 14), (32.5, 118), (31, 126), (27, 133), (19, 143), (16.4, 150), (15, 162), (12.4, 192)]
+SHORT = [(24, 0), (31, 3), (33, 12), (33, 98), (31.5, 107), (27, 116), (20, 127), (16, 137), (14, 152), (12.4, 172)]
+TALL = [(22, 0), (28.5, 3), (30.5, 14), (30.5, 112), (28.5, 122), (24, 132), (19.5, 141), (17.5, 152), (15.5, 185), (12.4, 222)]
+BOTTLES = {
+    **{f"green-{k}": {"outline": GREEN, "glass": (22, 104, 46), "shine": (178, 232, 160), "label": (26, 112, 88)} for k in ("plum", "strawberry", "peach")},
+    "gold-light": {"outline": TALL, "glass": (172, 150, 84), "shine": (246, 236, 196), "label": (24, 106, 70)},
+    "gold": {"outline": SHORT, "glass": (176, 116, 30), "shine": (250, 214, 130), "label": (24, 90, 80)},
+    "gold-dark": {"outline": SHORT, "glass": (82, 44, 16), "shine": (206, 142, 84), "label": (24, 90, 80)},
+}
+CARTONS = {"gold": (193, 218, 296), "light": (256, 192, 248), "green": (212, 146, 226), "brown": (370, 330, 285)}     # width, depth, height as they stand
+FLAVOURS = {"plum": (122, 44, 128), "strawberry": (214, 44, 66), "peach": (240, 132, 72)}
 
 
 def photo(model):
@@ -224,10 +239,195 @@ def whiteboard():
     return atlas.save("whiteboard"), {}
 
 
+def label(name, size, k=8):
+    """The print on a bottle or a box, `size` in mm at k pixels each. Pillow's own font, so it looks the same everywhere."""
+    from PIL import ImageDraw, ImageFont
+    w, h = (round(v * k) for v in size)
+    kind, _, variant = name.partition("-")
+    ground, ink, lines, small = {
+        "green": ((240, 246, 238), (16, 92, 48), ("FIZZ", "BUZZ"), "sparkling water"),
+        "gold-light": ((246, 238, 214), (20, 44, 84), ("STREAM", "SODA"), "vanilla, piped fresh"),
+        "gold": ((22, 104, 184), (255, 214, 74), ("ICED", "TCP"), "SYN · SIP · ACK"),
+        "gold-dark": ((150, 28, 32), (248, 232, 200), ("COBOLA",), "since 1959"),
+    }[kind if kind == "green" else name]
+    im = Image.new("RGB", (w, h), ground)
+    d = ImageDraw.Draw(im)
+
+    def text(words, y, tall, wide, colour, bold=0.0):
+        """Centred on y, as large as fits; all three in 0..1 of the label."""
+        fit = ImageFont.load_default(200)
+        x0, y0, x1, y1 = fit.getbbox(words, stroke_width=round(200 * bold))
+        points = 200 * min(tall * h / (y1 - y0), wide * w / (x1 - x0))
+        d.text((w / 2, y * h), words, fill=colour, font=ImageFont.load_default(points), anchor="mm", stroke_width=round(points * bold), stroke_fill=colour)
+    if kind == "green":
+        accent = FLAVOURS.get(variant, (60, 160, 90))
+        rng = np.random.default_rng(3)
+        for x, y, r in np.c_[rng.uniform(0, 1, 26), rng.uniform(0, 0.76, 26), rng.uniform(0.015, 0.05, 26)]:
+            d.ellipse((x * w - r * w, y * h - r * w, x * w + r * w, y * h + r * w), outline=tuple((np.array(accent) + 2 * np.array(ground)) // 3), width=k // 2)
+        d.rectangle((0, 0.8 * h, w, h), fill=accent)
+        text(variant or "1 · 2 · fizz · 4 · buzz", 0.9, 0.11, 0.8, (255, 255, 255), 0.02)
+    elif name == "gold-light":
+        for n in range(5):                                      # the stream
+            x = np.linspace(0, w, 80)
+            y = (0.8 + 0.045 * n + 0.022 * np.sin(x / w * 4 * np.pi + n * 0.5)) * h
+            d.line(list(zip(x, y)), fill=(20, 44, 84) if n % 2 else (216, 166, 62), width=round(0.028 * h))
+    elif name == "gold":
+        r = 0.3 * min(w, h)
+        d.pieslice((w - 1.35 * r, -0.65 * r, w + 0.65 * r, 1.35 * r), 0, 360, fill=(255, 214, 74))      # a slice of lemon
+        for a in np.arange(8) * math.pi / 4:
+            d.line((w - 0.35 * r, 0.35 * r, w - 0.35 * r + 0.85 * r * math.cos(a), 0.35 * r + 0.85 * r * math.sin(a)), fill=(255, 244, 190), width=round(0.06 * r))
+        d.rectangle((0, 0.9 * h, w, h), fill=(255, 214, 74))
+    else:
+        for y in (0.07, 0.89):
+            d.rectangle((0, y * h, w, (y + 0.04) * h), fill=(248, 232, 200))
+    middle = {1: [0.42], 2: [0.27, 0.51]}[len(lines)]
+    for words, y in zip(lines, middle):
+        text(words, y, 0.3 if len(lines) == 1 else 0.2, 0.84, ink, 0.045)
+    text(small, 0.7, 0.075, 0.8, ink, 0.01)
+    return im
+
+
+def bottle(name):
+    """Painted glass with a label around it."""
+    spec = BOTTLES[name]
+    outline = np.array(spec["outline"], float)
+    neck = outline[-1, 1]
+    top = neck + 16
+    w, h = 1000, 900
+    angle = ((np.arange(w) + 0.5) / w * 2 - 1) * np.pi       # 0 in the middle is the front
+    y = (1 - (np.arange(h) + 0.5) / h) * top
+    rng = np.random.default_rng(3)
+
+    # glass: dark where it curves away, two bright streaks a side, a thick base and uneven walls
+    facing = np.abs((angle + np.pi / 2) % np.pi - np.pi / 2)             # the same from the front and from behind
+    streak = lambda at, wide, k: k * np.exp(-((angle - at + np.pi) % (2 * np.pi) - np.pi) ** 2 / wide ** 2)  # noqa: E731
+    light = streak(-0.75, 0.09, 0.8) + streak(0.95, 0.05, 0.45) + streak(2.4, 0.09, 0.7) + streak(-2.2, 0.05, 0.4)
+    wavy = np.asarray(Image.fromarray(rng.normal(0, 1, (9, 24)).astype(np.float32)).resize((w, h), Image.Resampling.BICUBIC))
+    body = (0.62 + 0.38 * np.cos(facing) ** 0.7)[None] * (1 + 0.1 * wavy)
+    body *= (1 - 0.35 * np.exp(-((y - 5) / 4) ** 2) + 0.25 * np.exp(-((y - 12) / 2) ** 2))[:, None]
+    body *= (1 - 0.25 * np.exp(-((y - neck - 2) / 1.6) ** 2))[:, None]
+    light = light[None] * np.clip(1 + 0.5 * wavy, 0, 1.5) * np.clip((y - 8) / 10, 0, 1)[:, None]
+    glass = np.array(spec["glass"]) * body[..., None]
+    wrap = glass + (np.array(spec["shine"]) - glass) * np.clip(light, 0, 0.95)[..., None]
+
+    low, high, reach = spec["label"]
+    turn = (angle + np.pi / 2) % np.pi - np.pi / 2                          # printed on the front and again on the back
+    rows, across = (y > low) & (y < high), np.abs(turn) < math.radians(reach)
+    half = int(across.sum()) // 2
+    print_ = label(name, (2 * math.radians(reach) * outline[:, 0].max(), high - low)).resize((half, int(rows.sum())), Image.Resampling.LANCZOS)
+    paper = np.asarray(print_, float) * (0.8 + 0.2 * np.cos(np.linspace(-1, 1, half) * math.radians(reach)))[None, :, None]
+    u = ((turn / math.radians(reach) + 1) / 2 * half).astype(int).clip(0, half - 1)
+    wrap[np.ix_(rows, across)] = paper[:, u[across]]
+
+    atlas = Atlas(1024)
+    to_image = lambda a: Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))  # noqa: E731
+    atlas.add("wrap", to_image(wrap), 0, 0)
+    fade = np.linspace(1, 0, 60)[:, None, None] ** 5        # bright lip, dark inside
+    dark = np.array(spec["glass"]) * 0.35
+    atlas.add("mouth", to_image(np.broadcast_to(dark * (1 - fade) + np.array(spec["shine"]) * 0.85 * fade, (60, 180, 3))), 10, 920)
+    atlas.add("base", speckle((180, 60), tuple(int(c * 0.7) for c in spec["glass"]), 0.04, 2), 210, 920)
+    finish = [(13.6, neck + 1.5), (13.6, neck + 5), (12.4, neck + 6.5), (12.4, top - 5), (13.2, top - 4), (13.2, top - 1), (12.4, top)]
+    return atlas.save(name), {"outside": [*spec["outline"], *finish], "inside": [(12.4, top), (9.8, top), (9.2, top - 1), (9.2, top - 30)]}
+
+
+def cup():
+    """A red cup: moulded rings, brighter where it faces the light."""
+    w, h = 1000, 600
+    angle = ((np.arange(w) + 0.5) / w * 2 - 1) * np.pi
+    t = 1 - (np.arange(h) + 0.5) / h
+    shade = 0.82 + 0.18 * np.cos(2 * angle)[None] + 0.25 * np.exp(-((angle + 0.7) / 0.12) ** 2)[None] + 0.2 * np.exp(-((angle - 2.4) / 0.12) ** 2)[None]
+    rings = sum(0.22 * np.exp(-((t - at) / 0.008) ** 2) - 0.25 * np.exp(-((t - at + 0.02) / 0.01) ** 2) for at in (0.22, 0.5, 0.74, 0.8, 0.86))
+    wall = np.array((206, 20, 30)) * (shade * (1 + rings[:, None]))[..., None]
+    atlas = Atlas(1024)
+    atlas.add("wall", Image.fromarray(np.clip(wall, 0, 255).astype(np.uint8)), 0, 0)
+    atlas.add("white", speckle((300, 200), (236, 236, 232), 0.006, 1), 10, 620)
+    atlas.add("red", speckle((300, 200), (178, 12, 20), 0.02, 2), 330, 620)
+    return atlas.save("cup"), {"top": 47.5, "bottom": 31.5, "height": 120}
+
+
+def can():
+    """A slim white can: a nutrition panel and some stripes."""
+    from PIL import ImageDraw
+    face = speckle((1000, 700), (226, 228, 230), 0.008, 1)
+    d = ImageDraw.Draw(face)
+    rng = np.random.default_rng(5)
+    for x0 in (60, 560):
+        d.rectangle((x0, 90, x0 + 210, 610), outline=(40, 40, 44), width=5)
+        d.rectangle((x0 + 12, 106, x0 + 150, 128), fill=(30, 30, 34))
+        for k in range(18):
+            y = 150 + k * 25
+            d.line((x0 + 12, y + 14, x0 + 198, y + 14), fill=(120, 120, 124), width=2)
+            d.rectangle((x0 + 14, y, x0 + 14 + int(rng.uniform(60, 130)), y + 7), fill=(70, 70, 76))
+            d.rectangle((x0 + 172, y, x0 + 194, y + 7), fill=(70, 70, 76))
+        d.rectangle((x0 + 270, 60, x0 + 420, 120), fill=(168, 30, 36))
+        d.rectangle((x0 + 270, 130, x0 + 420, 150), fill=(40, 70, 150))
+        for k in range(9):
+            d.rectangle((x0 + 270, 190 + k * 30, x0 + 270 + int(rng.uniform(90, 150)), 200 + k * 30), fill=(90, 90, 96))
+    atlas = Atlas(1024)
+    atlas.add("face", face, 0, 0)
+    atlas.add("metal", speckle((300, 200), (186, 190, 194), 0.03, 2), 10, 720)
+    atlas.add("dark", speckle((100, 100), (20, 20, 22), 0.05, 2), 330, 720)
+    return atlas.save("can"), {"radius": 28.5, "height": 156}
+
+
+def kraft(size, seed, marks=()):
+    """Brown board: faint flutes and fibres. `marks` are torn strips of white tape, as polygons in 0..1."""
+    from PIL import ImageDraw
+    w, h = size
+    rng = np.random.default_rng(seed)
+    flutes = 1 + 0.018 * np.sin(np.arange(h) / 7 * 2 * np.pi)[:, None]
+    blotch = np.asarray(Image.fromarray(rng.normal(0, 1, (6, 8)).astype(np.float32)).resize(size, Image.Resampling.BICUBIC))
+    fibre = np.asarray(Image.fromarray(rng.normal(0, 1, (h, max(2, w // 12))).astype(np.float32)).resize(size, Image.Resampling.BICUBIC))
+    im = Image.fromarray(np.clip(np.array((178, 138, 92)) * (flutes * (1 + 0.035 * blotch + 0.03 * fibre))[..., None], 0, 255).astype(np.uint8))
+    for mark in marks:
+        pts = np.array(mark, float) * size
+        edge = [a + (b - a) * k / 8 + rng.normal(0, 0.006 * w, 2) for a, b in zip(pts, np.roll(pts, -1, 0)) for k in range(8)]
+        ImageDraw.Draw(im).polygon([tuple(p) for p in edge], fill=(226, 224, 216))
+    return im
+
+
+def crumple(size, colour, shine, seed):
+    """Creased paper or plastic: ridges of folded noise."""
+    rng = np.random.default_rng(seed)
+    a = np.zeros(size[::-1])
+    for cells, k in ((5, 1), (11, 0.6), (23, 0.35)):
+        n = np.asarray(Image.fromarray(rng.normal(0, 1, (cells, cells)).astype(np.float32)).resize(size, Image.Resampling.BICUBIC))
+        a += k * (1 - 2 * np.abs(n).clip(0, 1))
+    a = (a - a.min()) / (a.max() - a.min())
+    return Image.fromarray(np.clip(np.array(colour) * (0.75 + 0.4 * a[..., None]) + np.array(shine) * (a[..., None] ** 9), 0, 255).astype(np.uint8))
+
+
+def carton(kind):
+    w, d, h = CARTONS[kind]
+    atlas = Atlas(1024)
+    if kind == "brown":
+        atlas.add("front", kraft((480, 370), 1), 0, 0)
+        atlas.add("side", kraft((480, 370), 2), 490, 0)
+        atlas.add("ink", kraft((200, 200), 3), 0, 860)
+    else:
+        drink = {"light": "gold-light"}.get(kind, kind)
+        for name, wide, x in (("front", w, 0), ("side", d, 512)):
+            on_end = kind == "gold"                              # this one stands on its end, so the print runs downwards
+            im = label(drink, (h, wide) if on_end else (wide, h), 4)
+            k = min(500 / wide, 560 / h)
+            atlas.add(name, (im.transpose(Image.Transpose.ROTATE_270) if on_end else im).resize((round(wide * k), round(h * k)), Image.Resampling.LANCZOS), x, 0)
+        atlas.add("ink", speckle((200, 160), {"gold": (22, 104, 184), "light": (20, 44, 84), "green": (176, 214, 196)}[kind], 0.012, 3), 0, 860)
+    atlas.add("inside", kraft((480, 200), 4, [[(0.14, 0.3), (0.2, 0.26), (0.36, 0.62), (0.31, 0.7)]] if kind == "brown" else []), 0, 580)
+    atlas.add("flap", kraft((480, 230), 5, [[(0.08, 0.2), (0.1, 0.18), (0.22, 0.62), (0.2, 0.64)], [(0.17, 0.18), (0.19, 0.17), (0.27, 0.42), (0.26, 0.44)],
+                                              [(0.72, 0.66), (0.86, 0.6), (0.8, 0.82), (0.77, 0.86)]] if kind == "brown" else []), 512, 580)
+    atlas.add("edge", speckle((100, 100), (150, 112, 72), 0.12, 6), 210, 860)
+    atlas.add("paper", crumple((160, 160), (170, 138, 100), (30, 26, 20), 7), 320, 860)
+    atlas.add("bag", crumple((160, 160), (26, 27, 32), (190, 195, 205), 8), 490, 860)
+    return atlas.save(f"box-{kind}"), {"size": [w, d, h]}
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    layout = {}
-    for name, make in (("guitar", guitar), ("od11", od11), ("whiteboard", whiteboard)):
-        rects, shape = make()
+    makers = {"guitar": guitar, "od11": od11, "whiteboard": whiteboard, "cup": cup, "can": can,
+              **{k: lambda k=k: bottle(k) for k in BOTTLES}, **{f"box-{k}": lambda k=k: carton(k) for k in CARTONS}}
+    path = os.path.join(OUT, "layout.json")
+    layout = json.load(open(path)) if sys.argv[1:] and os.path.exists(path) else {}
+    for name in sys.argv[1:] or makers:
+        rects, shape = makers[name]()
         layout[name] = {"rects": rects, "shape": shape}
-    json.dump(layout, open(os.path.join(OUT, "layout.json"), "w"), indent=1)
+    json.dump(layout, open(path, "w"), indent=1)

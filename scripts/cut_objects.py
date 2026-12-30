@@ -5,7 +5,7 @@
 For every object in placements.json, "cut" is the box to clear, in metres, in the object's own frame as
 placed by align_objects.py (x right, y up, z out of its front). The floor is already whole underneath and
 the shell already closes the walls behind; "patch" adds a plain wall panel [x0, y0, x1, y1] where a flat
-object hangs. Reads room-repaired.glb and alignment.json, writes room-cut.glb.
+object hangs. Objects that were never scanned have no "cut". Reads room-repaired.glb and alignment.json, writes room-cut.glb.
 """
 import json
 import math
@@ -38,6 +38,8 @@ def main():
     c, n, a = sl.tri_geometry(verts, tris)
     drop, patches = np.zeros(len(tris), bool), []
     for oid, cfg in cfgs.items():
+        if "cut" not in cfg:
+            continue
         at, r = np.array(placed[oid]["position"]), turn(placed[oid]["yawDeg"])
         local = (c - at) @ r
         hit = scan & (local > cfg["cut"]["min"]).all(1) & (local < cfg["cut"]["max"]).all(1)

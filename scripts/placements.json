@@ -35,5 +35,106 @@
     "sizeMm": [1829, 1219],
     "cut": { "min": [-0.925, -0.612, -0.08], "max": [0.925, 0.63, 0.06] },
     "patch": [-0.96, -0.62, 0.96, 0.65]
+  },
+  "extras": {
+    "method": "drop",
+    "boxes": [
+      {
+        "model": "box-brown",
+        "near": [1.075, 1.91],
+        "yawDeg": 140,
+        "seed": 8,
+        "holds": [
+          { "model": "gold-dark", "at": [-140, 126] },
+          { "model": "gold-dark", "at": [-66, 126] },
+          { "model": "gold-light", "at": [-32, 52], "turn": 40 },
+          { "model": "gold", "at": [146, -125] },
+          { "model": "green-plum", "at": [147, -55] },
+          { "model": "gold-light", "at": [147, 15] },
+          { "model": "gold-dark", "at": [74, -122] },
+          { "model": "gold-dark", "at": [60, 115], "tilt": 90, "lean": 80 },
+          { "model": "gold-light", "at": [60, 45], "tilt": 90, "lean": -70 },
+          { "model": "gold", "at": [35, -25], "tilt": 90, "lean": 20 },
+          { "model": "green-peach", "at": [90, 90], "tilt": 90, "lean": 170 },
+          { "model": "gold-light", "at": [-40, 70], "tilt": 88, "lean": 120 },
+          {
+            "model": "gold",
+            "at": [30, -70],
+            "tilt": 118,
+            "lean": 70,
+            "turn": 15
+          },
+          {
+            "model": "green-strawberry",
+            "at": [-90, 30],
+            "tilt": 88,
+            "lean": 135
+          },
+          { "model": "green-plum", "at": [95, -40], "tilt": 112, "lean": 20 },
+          { "model": "green-peach", "at": [70, 70], "tilt": 62, "lean": 215 },
+          {
+            "model": "green-strawberry",
+            "at": [120, 40],
+            "tilt": 115,
+            "lean": -10,
+            "turn": -10
+          },
+          { "model": "cup", "at": [-120, 60], "tilt": 75, "lean": -60 }
+        ]
+      },
+      {
+        "model": "box-gold",
+        "near": [0.725, 2.262],
+        "yawDeg": 196,
+        "seed": 2,
+        "holds": [
+          { "model": "gold", "at": [-52, -70] },
+          { "model": "gold-dark", "at": [-52, 2] },
+          { "model": "gold", "at": [-50, 72], "turn": 30 },
+          { "model": "gold", "at": [50, -70], "turn": -20 },
+          { "model": "gold", "at": [50, 2] },
+          { "model": "gold-dark", "at": [50, 72] },
+          {
+            "model": "gold-dark",
+            "at": [0, 10],
+            "tilt": 90,
+            "lean": -75,
+            "turn": 180
+          }
+        ]
+      },
+      {
+        "model": "box-light",
+        "near": [0.765, 2.5],
+        "yawDeg": 180,
+        "seed": 3,
+        "holds": [
+          { "model": "green-peach", "at": [-80, 8], "turn": 10 },
+          { "model": "cup", "at": [6, 10], "fixed": true },
+          {
+            "model": "can",
+            "at": [7.6, 11.9],
+            "tilt": 7,
+            "lean": 40,
+            "turn": 60,
+            "lift": 6.1,
+            "fixed": true
+          },
+          { "model": "gold-light", "at": [90, 48] },
+          { "model": "gold", "at": [86, -42] }
+        ]
+      },
+      {
+        "model": "box-green",
+        "near": [0.445, 2.49],
+        "yawDeg": 195,
+        "seed": 4,
+        "holds": [
+          { "model": "green-plum", "at": [66, 30], "turn": -10 },
+          { "model": "cup", "at": [-50, 18], "turn": 30 },
+          { "model": "gold", "at": [24, -34] }
+        ]
+      }
+    ]
   }
 }

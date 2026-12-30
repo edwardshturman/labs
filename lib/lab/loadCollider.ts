@@ -1,17 +1,21 @@
-import { Mesh, Vector3 } from "three"
+import { Mesh, Vector3, type Object3D } from "three"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js"
 import layout from "@/config/layout.json"
 import { Collider } from "./collider"
 
-export async function loadCollider(url: string) {
-  const { scene } = await new GLTFLoader()
-    .setMeshoptDecoder(MeshoptDecoder)
-    .loadAsync(url)
-  scene.updateMatrixWorld(true)
+/** @param extras has no collision mesh of its own: its boxes, marked `solid`, are simple enough to use directly */
+export async function loadCollider(
+  url: string,
+  extras: Promise<Object3D | null>
+) {
+  const [{ scene }, extraScene] = await Promise.all([
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url),
+    extras
+  ])
   const triangles: number[] = []
   const corner = new Vector3()
-  scene.traverse((node) => {
+  const add = (node: Object3D) => {
     if (!(node instanceof Mesh)) return
     const {
       index,
@@ -24,7 +28,12 @@ export async function loadCollider(url: string) {
         .applyMatrix4(node.matrixWorld)
       triangles.push(corner.x, corner.y, corner.z)
     }
-    node.geometry.dispose()
+  }
+  scene.updateMatrixWorld(true)
+  scene.traverse(add)
+  extraScene?.updateMatrixWorld(true)
+  extraScene?.traverse((node) => {
+    if (node.userData.solid) node.traverse(add)
   })
   return new Collider(triangles, layout.barriers)
 }

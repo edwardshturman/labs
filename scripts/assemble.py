@@ -4,6 +4,7 @@
 
 Writes assets/source/lab.glb          room, plus one node per object with { objectId, interactive } extras
        assets/source/lab-collision.glb   one plain low-poly mesh; barriers are added by the site at load time
+       assets/source/extras.glb          easter eggs, only for signed-in visitors; the site also collides with their { solid } boxes
        assets/review/confirm-*.png     top-down with the parsed layout, and eye-height views
 """
 import argparse
@@ -27,6 +28,7 @@ VIEWS = {
     "back-left": ((-2.35, EYE, -0.1), (2.6, 0.75, 0.35)),
     "speaker-a": ((-1.9, EYE, -1.0), (-2.5, 0.45, -2.6)),
     "speaker-b": ((-2.45, EYE, 0.75), (-2.65, 0.45, 2.15)),
+    "extras": ((0.98, EYE, 0.98), (0.95, 0.25, 2.2)),
 }
 
 
@@ -127,22 +129,41 @@ def main():
     sl.reset()
     room = sl.import_scan(os.path.join(SOURCE, "room-cut.glb"))
     room.name = room.data.name = "room"
-    meshes, objects = {}, {}
-    for oid, p in placed.items():
-        if p["model"] not in meshes:
-            first = sl.import_scan(os.path.join(SOURCE, "standins", f"{p['model']}.glb"))
-            first.data.name = p["model"]
-            meshes[p["model"]] = first.data
+    meshes, objects, pieces = {}, {}, []
+
+    def stand_in(name, model):
+        if model not in meshes:
+            first = sl.import_scan(os.path.join(SOURCE, "standins", f"{model}.glb"))
+            first.data.name = model
+            meshes[model] = first.data
             bpy.data.objects.remove(first)
-        o = bpy.data.objects.new(f"objects/{oid}", meshes[p["model"]])       # both speakers share one mesh
+        o = bpy.data.objects.new(name, meshes[model])       # copies of a model share one mesh, e.g. both speakers
         bpy.context.collection.objects.link(o)
-        o.rotation_euler = (0, 0, math.radians(p["yawDeg"]))
-        o.location = sl.g2b(p["position"])
+        return o
+    for oid, p in placed.items():
+        if "pile" in p:                                      # one object made of many
+            o = bpy.data.objects.new(f"objects/{oid}", None)
+            bpy.context.collection.objects.link(o)
+            for i, piece in enumerate(p["pile"]):
+                part = stand_in(f"{oid}-{i + 1}", piece["model"])
+                part.parent = o
+                if piece["model"].startswith("box-"):
+                    part["solid"] = True                        # stops visitors; what lies in it need not
+                x, y, z, w = piece["rotation"]
+                part.rotation_mode, part.rotation_quaternion = "QUATERNION", (w, x, -z, y)
+                part.location = sl.g2b(piece["position"])
+                pieces.append(part)
+        else:
+            o = stand_in(f"objects/{oid}", p["model"])
+            o.rotation_euler = (0, 0, math.radians(p["yawDeg"]))
+            o.location = sl.g2b(p["position"])
         o["objectId"], o["interactive"] = oid, True
         objects[oid] = o
     bpy.context.view_layer.update()
 
-    solid = solid_copy([room, *objects.values()])
+    everyone = [o for o in objects.values() if o.data]
+    signed_in = [*(o for o in objects.values() if not o.data), *pieces]
+    solid = solid_copy([room, *everyone])
     print("collision triangles:", decimate(solid, args.collision))
     # Clean up any degenerate geometry left by welding and decimation before glTF export.
     if solid.data.validate():
@@ -151,7 +172,8 @@ def main():
     bpy.data.objects.remove(solid)
     print("room triangles:", decimate(room, args.triangles))
     printer = separate_printer(room)
-    export(os.path.join(SOURCE, "lab.glb"), [room, printer, *objects.values()])
+    export(os.path.join(SOURCE, "lab.glb"), [room, printer, *everyone])
+    export(os.path.join(SOURCE, "extras.glb"), signed_in)
 
     # ---- confirmation renders
     layout = json.load(open(os.path.join(ROOT, "config/layout.json")))
@@ -171,7 +193,11 @@ def main():
     printer.data.materials.clear()
     printer.data.materials.append(room.data.materials["scan"].copy())
     highlight(printer, (0.95, 0.55, 0.1))
+    for o in {o.data: o for o in pieces}.values():
+        sl.unlit(o)
     for oid, o in objects.items():
+        if not o.data:
+            continue
         o.data = o.data.copy()
         o.data.materials[0] = o.data.materials[0].copy()
         sl.unlit(o)
@@ -196,6 +222,8 @@ def main():
         sl.add_floor_line(b["a"]["x"], b["a"]["z"], b["b"]["x"], b["b"]["z"], 0.08, y, red)
     arrow(spawn["x"], spawn["z"], yaw, y, green)
     for oid, o in objects.items():
+        if not o.data:
+            continue
         x, _, z = placed[oid]["position"]
         rgb = COLORS.get(oid, (1, 1, 0))
         if oid == "whiteboard":
