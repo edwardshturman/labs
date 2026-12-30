@@ -1,5 +1,5 @@
 # Dependencies
-/node_modules/
+node_modules/
 
 # Next.js
 /.next/
@@ -10,6 +10,10 @@
 
 # Vercel
 .vercel
+
+# Cloudflare
+.cloudflare/
+.dev.vars*
 
 # Misc
 .DS_Store

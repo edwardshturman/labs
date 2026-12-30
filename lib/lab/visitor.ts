@@ -9,6 +9,8 @@ const RUN = 1.7
 const MAX_PITCH = MathUtils.degToRad(85)
 const MOUSE = 0.0022 // radians per pixel while the pointer is locked
 const MAX_JUMP = 150 // some browsers report one huge mouse move after locking
+const RETRY = 1300 // ms between asking for the pointer
+const GLIDE = 0.7 // seconds to get somewhere we're sent
 const AXES: Record<string, [right: number, forward: number]> = {
   KeyW: [0, 1],
   KeyS: [0, -1],
@@ -22,6 +24,15 @@ const AXES: Record<string, [right: number, forward: number]> = {
 
 /** How the visitor is walking: with the pointer locked, with on-screen controls, or not yet. */
 export type Walking = "mouse" | "touch" | null
+
+/** Where the eyes are, and which way they look, in radians. */
+export interface Pose {
+  x: number
+  y: number
+  z: number
+  yaw: number
+  pitch: number
+}
 
 interface Controls {
   canvas: HTMLCanvasElement
@@ -59,6 +70,12 @@ export function createVisitor(
   let breaths = 0 // how far through the current breath, 0 to 1
   let bobbing = 0 // 0 at rest, 1 at walking speed
   let walking: Walking = null
+  let post: {
+    from: Pose
+    at(): Pose
+    arrived: number // 0 to 1
+    onEscape(): void
+  } | null = null
   // decides how to walk; before anything is pressed, go by the device
   let pointer = matchMedia("(pointer: coarse)").matches ? "touch" : "mouse"
 
@@ -73,27 +90,79 @@ export function createVisitor(
     touch.active = how === "touch"
     onWalk(how)
   }
+  // Walking with the mouse, but the browser hasn't locked the pointer yet. Everything works meanwhile, except that the
+  // mouse stops at the edge of the screen.
+  let loose = false
+  let clicked = false // since then, and it still isn't locked
+  let retry: ReturnType<typeof setTimeout> | undefined
   const locked = () => document.pointerLockElement === canvas
+  const lock = () => {
+    clearTimeout(retry)
+    if (held.has("Escape")) return // while it's down it would unlock it again; letting go asks
+    void Promise.resolve(canvas.requestPointerLock()).catch(() => {}) // see pointerlockerror
+  }
   const enter = () => {
     // phones have no pointer lock
     if (pointer !== "mouse" || !("requestPointerLock" in canvas))
       return walk("touch")
-    // rejected when asked again right after Esc; the next click works
-    void Promise.resolve(canvas.requestPointerLock()).catch(() => {})
+    loose = true
+    clicked = false
+    walk("mouse")
+    lock()
   }
   const leave = () => {
+    clearTimeout(retry)
+    loose = false
     if (locked()) document.exitPointerLock()
     else walk(null)
   }
   document.addEventListener(
     "pointerlockchange",
-    () => walk(locked() ? "mouse" : null),
+    () => {
+      if (!locked()) {
+        if (!loose) walk(null)
+      } else if (loose) loose = false
+      else document.exitPointerLock() // we left while it was being locked
+    },
+    { signal }
+  )
+  // Refused for about a second after Esc unlocked it, or if they haven't clicked in a while. The next step or click asks
+  // again too.
+  document.addEventListener(
+    "pointerlockerror",
+    () => {
+      clearTimeout(retry)
+      if (loose) retry = setTimeout(lock, RETRY)
+    },
     { signal }
   )
   addEventListener("pointerdown", (e) => (pointer = e.pointerType), {
     signal,
     capture: true
   })
+
+  /** Go somewhere and stay there, with the pointer free, until `release`. `at` is asked every frame, as it can depend
+   *  on the shape of the window. */
+  const hold = (at: () => Pose, onEscape: () => void) => {
+    leave()
+    drag = null
+    velocity.x = velocity.z = bobbing = breaths = 0
+    calm = 1
+    const { x, y, z } = camera.position
+    // turn the short way around
+    const to = at().yaw
+    const turn = MathUtils.euclideanModulo(yaw - to + Math.PI, Math.PI * 2)
+    const from = { x, y, z, yaw: to + turn - Math.PI, pitch }
+    post = { from, at, arrived: still.matches ? 1 : 0, onEscape }
+  }
+  const release = () => {
+    if (!post) return
+    // even if we aren't there yet, as we may be passing over a desk
+    const { x, z, ...facing } = post.at()
+    Object.assign(at, { x, z })
+    ;({ yaw, pitch } = facing)
+    post = null
+  }
 
   // before walking, a finger looks around as it does while walking; a mouse pulls the picture along
   let drag: { id: number; x: number; y: number } | null = null
@@ -102,6 +171,10 @@ export function createVisitor(
     "pointerdown",
     (e) => {
       if (!e.isPrimary) return
+      if (post) {
+        dragged = Infinity // not a click, even if it ends after we're released
+        return
+      }
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
       dragged = 0
       if (!walking) canvas.setPointerCapture(e.pointerId)
@@ -111,7 +184,7 @@ export function createVisitor(
   canvas.addEventListener(
     "pointermove",
     (e) => {
-      if (locked()) {
+      if (walking === "mouse") {
         const [dx, dy] = [e.movementX, e.movementY].map((v) =>
           MathUtils.clamp(v, -MAX_JUMP, MAX_JUMP)
         )
@@ -141,7 +214,16 @@ export function createVisitor(
   canvas.addEventListener(
     "click",
     (event) => {
-      if (dragged >= 6 || onObjectClick?.(event, walking)) return
+      if (post || dragged >= 6) return
+      if (loose) {
+        lock()
+        // If a click doesn't do it, the browser may never allow it. Don't let that keep them from clicking objects.
+        if (!clicked) {
+          clicked = true
+          return
+        }
+      }
+      if (onObjectClick?.(event, walking)) return
       if (!walking) enter()
     },
     { signal }
@@ -151,9 +233,16 @@ export function createVisitor(
     "keydown",
     (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return
-      if (e.code === "Escape") leave() // the browser does this itself for a locked pointer
-      if (e.code in AXES) e.preventDefault()
       held.add(e.code)
+      // the browser does this itself for a locked pointer
+      if (e.code === "Escape" && !e.repeat) {
+        if (post) post.onEscape()
+        else leave()
+      }
+      if (e.code in AXES) {
+        e.preventDefault()
+        if (loose && !e.repeat) lock()
+      }
     },
     { signal }
   )
@@ -161,16 +250,30 @@ export function createVisitor(
     "keyup",
     (e) => {
       held.delete(e.code)
+      if (e.code === "Escape" && loose) lock()
       if (e.key === "Meta") held.clear() // macOS swallows the keyup of keys released during a shortcut
     },
     { signal }
   )
-  addEventListener("blur", () => held.clear(), { signal })
+  addEventListener(
+    "blur",
+    () => {
+      held.clear()
+      if (loose) leave() // as the browser does for a locked pointer
+    },
+    { signal }
+  )
 
   camera.rotation.order = "YXZ"
   return {
     enter,
     leave,
+    hold,
+    release,
+    /** Where we were sent. */
+    get arrived() {
+      return post?.arrived === 1
+    },
     get walking() {
       return walking
     },
@@ -182,11 +285,25 @@ export function createVisitor(
     },
     update(delta: number) {
       const dt = Math.min(delta, 0.1)
-      let { right, forward } = touch.move
-      for (const code of held) {
-        right += AXES[code]?.[0] ?? 0
-        forward += AXES[code]?.[1] ?? 0
+      if (post) {
+        const { from } = post
+        const to = post.at()
+        post.arrived = Math.min(1, post.arrived + dt / GLIDE)
+        const t = MathUtils.smootherstep(post.arrived, 0, 1)
+        at.x = MathUtils.lerp(from.x, to.x, t)
+        at.z = MathUtils.lerp(from.z, to.z, t)
+        yaw = MathUtils.lerp(from.yaw, to.yaw, t)
+        pitch = MathUtils.lerp(from.pitch, to.pitch, t)
+        camera.rotation.set(pitch, yaw, 0)
+        camera.position.set(at.x, MathUtils.lerp(from.y, to.y, t), at.z)
+        return
       }
+      let { right, forward } = touch.move
+      if (walking)
+        for (const code of held) {
+          right += AXES[code]?.[0] ?? 0
+          forward += AXES[code]?.[1] ?? 0
+        }
       const length = Math.max(1, Math.hypot(right, forward)) // the stick can be pushed part-way
       const speed =
         walkSpeed *
@@ -238,6 +355,7 @@ export function createVisitor(
     },
     dispose() {
       listeners.abort()
+      clearTimeout(retry)
       if (locked()) document.exitPointerLock()
     }
   }

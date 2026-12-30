@@ -1,10 +1,15 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import type { Drawing } from "@/lib/lab/drawing"
 import type { SignedInVisitor } from "@/lib/lab/printerScreen"
 import type { Walking } from "@/lib/lab/visitor"
+import type { Board } from "@/lib/whiteboard/board"
+import { DrawingHint } from "./DrawingHint"
 import styles from "./Lab.module.css"
 import { LoadingBar } from "./LoadingBar"
+
+const whiteboardUrl = process.env.NEXT_PUBLIC_WHITEBOARD_URL?.trim()
 
 /** Signing in leaves the page. The tab remembers, to start back at the printer however it went. */
 const signingIn = {
@@ -35,11 +40,17 @@ export function Lab({
   const canvas = useRef<HTMLCanvasElement>(null)
   const stick = useRef<HTMLDivElement>(null)
   const tooltip = useRef<HTMLOutputElement>(null)
-  const lab = useRef<{ enter(): void; leave(): void }>(null)
+  const lab = useRef<{
+    enter(): void
+    leave(): void
+    stopDrawing(): void
+  }>(null)
   const [walking, setWalking] = useState<Walking>(null)
   const [progress, setProgress] = useState(0)
   const [state, setState] = useState<"loading" | "live" | "still">("loading")
   const [failed, setFailed] = useState(signInFailed)
+  const [board, setBoard] = useState<Board | null>(null)
+  const [drawing, setDrawing] = useState<Drawing | null>(null) // while at the whiteboard
 
   // Drop the sign-in error from the URL so a refresh doesn't repeat it.
   useEffect(() => {
@@ -50,6 +61,7 @@ export function Lab({
     const abort = new AbortController()
     const { signal } = abort
     let stop: (() => void) | undefined
+    let joined: Board | undefined
     let busy = false
     async function signInWithGoogle() {
       if (busy) return
@@ -68,13 +80,21 @@ export function Lab({
         busy = false
       }
     }
-    import("@/lib/lab/start")
-      .then(({ startLab }) =>
-        startLab(canvas.current!, {
+    Promise.all([
+      import("@/lib/lab/start"),
+      whiteboardUrl ? import("@/lib/whiteboard/board") : undefined
+    ])
+      .then(([{ startLab }, whiteboard]) => {
+        signal.throwIfAborted()
+        joined = whiteboard?.joinBoard(whiteboardUrl!, !!signedIn)
+        setBoard(joined ?? null)
+        return startLab(canvas.current!, {
           signal,
           stick: stick.current!,
           tooltip: tooltip.current!,
           onSignIn: showSignIn ? signInWithGoogle : undefined,
+          board: joined,
+          onDraw: setDrawing,
           signedIn: signedIn ?? undefined,
           fromSignIn: signingIn.started,
           onWalk: setWalking,
@@ -85,7 +105,7 @@ export function Lab({
             if (!signal.aborted) setState(interrupted ? "still" : "live")
           }
         })
-      )
+      })
       .then((started) => {
         if (signal.aborted) return started.stop()
         signingIn.started = false
@@ -98,10 +118,16 @@ export function Lab({
         // no WebGL2, or the model did not arrive: the still is the page
         console.warn(error)
         setState("still")
+        setBoard(null)
+        joined?.leave()
+        joined = undefined
       })
     return () => {
       abort.abort()
       stop?.()
+      setDrawing(null)
+      setBoard(null)
+      joined?.leave()
     }
   }, [showSignIn, signedIn])
 
@@ -132,7 +158,18 @@ export function Lab({
       <div ref={stick} className={styles.stick} aria-hidden>
         <span className={styles.knob}>@</span>
       </div>
-      {state === "live" && !walking && (
+      {state === "live" && board && drawing && (
+        <>
+          <DrawingHint board={board} tool={drawing.tool} />
+          <button
+            className={`${styles.hint} ${styles.leave} ${styles.tap}`}
+            onClick={() => lab.current?.stopDrawing()}
+          >
+            [ done ]
+          </button>
+        </>
+      )}
+      {state === "live" && !walking && !drawing && (
         <button className={styles.hint} onClick={() => lab.current?.enter()}>
           [ <span className={styles.click}>click</span>
           <span className={styles.tap}>tap</span> to walk ]

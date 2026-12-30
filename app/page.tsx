@@ -42,7 +42,9 @@ async function LabWithSession({
     <Lab
       showSignIn={showSignIn}
       signInFailed={showSignIn && !!error}
-      signedIn={visitor}
+      signedIn={
+        visitor && { firstName: visitor.firstName, avatar: visitor.avatar }
+      }
     />
   )
 }

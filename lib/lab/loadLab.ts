@@ -26,11 +26,11 @@ const fadeEnd = { value: door.z + cameraConfig.hallway.farReach }
 // The lab is opaque, so scene alpha can mark the visible surfaces that glow.
 function labMaterial<T extends MeshBasicMaterial | MeshLambertMaterial>(
   material: T,
-  glow: boolean
+  glow: { value: number }
 ): T {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uFadeEnd = fadeEnd
-    shader.uniforms.uGlowMask = { value: glow ? 1 : 0 }
+    shader.uniforms.uGlowMask = glow
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying float vLabZ;")
       .replace(
@@ -57,6 +57,8 @@ export interface Lab {
   interactiveObjects: Map<string, Object3D>
   glowingObjects: Map<Object3D, ObjectSettings>
   setUnlit(unlit: boolean): void
+  /** Turns the glow of an interactive object off, and back on. */
+  setGlow(object: Object3D, on: boolean): void
   /** Call every frame with where the visitor stands. */
   fadeHallway(from: { x: number; z: number }): void
   dispose(): void
@@ -102,6 +104,7 @@ export async function loadLab(
   const glowingObjects = new Map<Object3D, ObjectSettings>()
   const surfaces: {
     mesh: Mesh
+    glow: { value: number }
     unlit: MeshBasicMaterial
     lit: MeshLambertMaterial | null
   }[] = []
@@ -121,12 +124,13 @@ export async function loadLab(
       const source = node.material as MeshStandardMaterial
       // (modeled objects carry theirs as vertex colors)
       const { map, color, side, vertexColors } = source
+      const glow = { value: glowingObjects.has(node) ? 1 : 0 }
       const unlit = labMaterial(
         new MeshBasicMaterial({ map, color, side, vertexColors }),
-        glowingObjects.has(node)
+        glow
       )
       node.material = unlit
-      surfaces.push({ mesh: node, unlit, lit: null })
+      surfaces.push({ mesh: node, glow, unlit, lit: null })
       source.dispose()
     }
   })
@@ -143,11 +147,15 @@ export async function loadLab(
           const { map, color, side, vertexColors } = s.unlit
           s.lit = labMaterial(
             new MeshLambertMaterial({ map, color, side, vertexColors }),
-            glowingObjects.has(s.mesh)
+            s.glow
           )
         }
         s.mesh.material = unlit ? s.unlit : s.lit!
       }
+    },
+    setGlow(object, on) {
+      for (const { mesh, glow } of surfaces)
+        if (mesh === object || mesh.parent === object) glow.value = on ? 1 : 0
     },
     fadeHallway({ x, z }) {
       const { nearDistance, farDistance, nearReach, farReach } =

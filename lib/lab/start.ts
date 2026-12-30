@@ -10,9 +10,11 @@ import {
 } from "three"
 import cameraConfig from "@/config/camera.json"
 import layout from "@/config/layout.json"
+import type { Board } from "@/lib/whiteboard/board"
 import { AsciiEffect } from "./ascii/AsciiEffect"
 import { defaultParams } from "./ascii/params"
 import { ScenePass } from "./ascii/ScenePass"
+import { createDrawing, type Drawing } from "./drawing"
 import { loadCollider } from "./loadCollider"
 import { loadExtras, loadLab } from "./loadLab"
 import { createObjectInteractions } from "./objectInteractions"
@@ -22,6 +24,10 @@ import {
   type SignedInVisitor
 } from "./printerScreen"
 import { createVisitor, type Walking } from "./visitor"
+import { findGlass } from "./whiteboardGlass"
+import { createWhiteboardInk } from "./whiteboardInk"
+import { touchUpWhiteboard } from "./whiteboardTouchUp"
+import { createWhiteboardTray } from "./whiteboardTray"
 
 const MAX_PIXEL_RATIO = 1.5
 
@@ -32,6 +38,10 @@ interface Options {
   /** Omitted by the offline frame exporter. */
   tooltip?: HTMLElement
   onSignIn?(): void
+  /** What's drawn on the whiteboard. Signed-in visitors can click it to draw. */
+  board?: Board
+  /** They're at the whiteboard, and what they picked up, or null when they leave it. */
+  onDraw?(drawing: Drawing | null): void
   /** Shown on the printer's screen. Signed-in visitors also get the extras. */
   signedIn?: SignedInVisitor
   /** Start at the printer. If its screen is on, watch it turn on. */
@@ -55,6 +65,8 @@ export async function startLab(
     stick,
     tooltip,
     onSignIn,
+    board,
+    onDraw,
     signedIn,
     fromSignIn = false,
     stillExport,
@@ -91,7 +103,8 @@ export async function startLab(
         spotify: playlistUrl
           ? () => window.open(playlistUrl, "_blank", "noopener,noreferrer")
           : undefined,
-        signIn: onSignIn
+        signIn: onSignIn,
+        whiteboard: board && signedIn && (() => drawing?.start())
       },
       extras
     ),
@@ -106,6 +119,8 @@ export async function startLab(
     signal.throwIfAborted()
   }
 
+  let drawing: ReturnType<typeof createDrawing> | undefined
+  let panel: { show(on: boolean): void; close(): void } | undefined
   const pixelRatio = () => Math.min(devicePixelRatio, MAX_PIXEL_RATIO)
   const scene = new Scene()
   scene.add(lab.root, new AmbientLight(0xffffff, 1.6))
@@ -137,6 +152,30 @@ export async function startLab(
     printer && createPrinterScreen(printer, signedIn, { turnOn: fromSignIn })
   if (screen) scene.add(screen.mesh)
 
+  const whiteboard = lab.interactiveObjects.get("whiteboard")
+  const glass = whiteboard && findGlass(whiteboard)
+  const ink = glass && board && createWhiteboardInk(glass, board)
+  const tray = ink && createWhiteboardTray(glass)
+  const touchUp = tray && touchUpWhiteboard(whiteboard, glass)
+  if (ink) scene.add(glass.group)
+  if (tray && tooltip && signedIn)
+    drawing = createDrawing({
+      canvas,
+      camera,
+      tooltip,
+      visitor,
+      board,
+      glass,
+      tray,
+      signal,
+      onDraw(state) {
+        objects?.clear()
+        panel?.show(!state) // it covers part of the board
+        lab.setGlow(whiteboard, !state) // its markers glow instead
+        onDraw?.(state)
+      }
+    })
+
   const applyParams = () => {
     lab.setUnlit(params.unlit)
     ascii.apply(params, mobile.matches)
@@ -158,8 +197,10 @@ export async function startLab(
     visitor.update(delta)
     lab.fadeHallway(visitor.at)
     screen?.update(delta)
+    ink?.update()
+    drawing?.update(delta)
     composer.render(delta)
-    objects?.update(visitor.walking)
+    if (!drawing?.active) objects?.update(visitor.walking)
   }
   draw(0)
   let last = performance.now()
@@ -173,6 +214,7 @@ export async function startLab(
   canvas.addEventListener(
     "webglcontextlost",
     () => {
+      drawing?.stop()
       visitor.leave()
       onInterrupt(true)
     },
@@ -187,14 +229,13 @@ export async function startLab(
     { signal }
   )
 
-  let closePanel: (() => void) | undefined
   if (__DEV_PANEL__) {
     const [{ openDebugPanel }, { captureStill }] = await Promise.all([
       import("./debugPanel"),
       import("./captureStill")
     ])
     if (!signal.aborted)
-      closePanel = openDebugPanel(params, applyParams, {
+      panel = openDebugPanel(params, applyParams, {
         visitor,
         setFilter(on) {
           scenePass.setSharp(!on)
@@ -231,13 +272,18 @@ export async function startLab(
   return {
     enter: visitor.enter,
     leave: visitor.leave,
+    /** Leave the whiteboard. Also from a click. */
+    stopDrawing: () => drawing?.finish(),
     stop() {
-      closePanel?.()
+      panel?.close()
       renderer.setAnimationLoop(null)
       observer.disconnect()
       visitor.dispose()
       composer.dispose()
       screen?.dispose()
+      ink?.dispose()
+      tray?.dispose()
+      touchUp?.dispose()
       lab.dispose()
       renderer.dispose()
     }

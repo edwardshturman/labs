@@ -76,7 +76,10 @@ export const handler = signInEnabled
   ? NextAuth(options)
   : () => new Response(null, { status: 503 })
 
-/** The signed-in visitor, or null. Rechecks the allowlist on every read. */
+/**
+ * The signed-in visitor, or null. Rechecks the allowlist on every read.
+ * The address is for the server only: leave it out of anything sent to the browser.
+ */
 export async function getLabVisitor() {
   if (!signInEnabled) return null
   // NextAuth can generate a CSRF token even on reads. Skip runtime prerendering.
@@ -87,7 +90,11 @@ export async function getLabVisitor() {
       ...options.callbacks,
       session({ token }) {
         return isAllowed(token.email)
-          ? { firstName: token.name, avatar: token.picture }
+          ? {
+              email: token.email!,
+              firstName: token.name,
+              avatar: token.picture
+            }
           : null
       }
     }
