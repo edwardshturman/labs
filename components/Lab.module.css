@@ -1,6 +1,7 @@
 /* the part of the window Safari's controls leave free; the variables come from app/layout.tsx */
 .lab {
   position: relative;
+  top: var(--above, 0px);
   left: var(--left, 0px);
   height: 100dvh;
   touch-action: none;
@@ -15,10 +16,10 @@
    Must not be position: fixed, which Safari never draws there. */
 .view {
   position: absolute;
-  top: 0;
+  top: calc(-1 * var(--above, 0px));
   left: calc(-1 * var(--left, 0px));
   width: calc(100% + var(--left, 0px) + var(--right, 0px));
-  height: calc(100% + var(--below, 0px));
+  height: calc(100% + var(--above, 0px) + var(--below, 0px));
   overflow: hidden;
   container-type: size;
 }
